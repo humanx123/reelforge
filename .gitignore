@@ -1,0 +1,6 @@
+vendor/
+.scratch/
+node_modules/
+projects/
+renders/
+dist/

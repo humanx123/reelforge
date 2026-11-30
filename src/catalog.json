@@ -1,0 +1,1196 @@
+{
+  "version": 1,
+  "repos": [
+    {
+      "repo": "nexu-io/openmotion",
+      "summary": "Base de ReelForge: estudio de motion design sobre HyperFrames (HTML+GSAP → MP4) con skills de dirección, producción, recreación y plantillas.",
+      "engine": "hyperframes",
+      "deps": [
+        "node>=22",
+        "ffmpeg",
+        "chrome"
+      ],
+      "license": "Apache-2.0",
+      "entry": [
+        "skills/openmotion-director/SKILL.md"
+      ],
+      "skills": [
+        {
+          "name": "openmotion-director",
+          "path": "skills/openmotion-director",
+          "needsRepoRoot": true,
+          "category": "direccion",
+          "labelEs": "Dirigir y planear un video original"
+        },
+        {
+          "name": "openmotion-production",
+          "path": "skills/openmotion-production",
+          "needsRepoRoot": true,
+          "category": "produccion",
+          "labelEs": "Editar, reemplazar assets, previsualizar y exportar"
+        },
+        {
+          "name": "openmotion-recreate",
+          "path": "skills/openmotion-recreate",
+          "needsRepoRoot": true,
+          "category": "recrear",
+          "labelEs": "Recrear un video de referencia como propio"
+        },
+        {
+          "name": "openmotion-template-to-video",
+          "path": "skills/openmotion-template-to-video",
+          "needsRepoRoot": true,
+          "category": "plantillas",
+          "labelEs": "Video a partir de una plantilla editable"
+        },
+        {
+          "name": "openmotion-video-to-template",
+          "path": "skills/openmotion-video-to-template",
+          "needsRepoRoot": true,
+          "category": "plantillas",
+          "labelEs": "Convertir un video en plantilla reutilizable"
+        },
+        {
+          "name": "openmotion-media",
+          "path": "skills/openmotion-media",
+          "needsRepoRoot": true,
+          "category": "assets",
+          "labelEs": "Generar imagen, video, voz o música"
+        },
+        {
+          "name": "openmotion-design",
+          "path": "skills/openmotion-design",
+          "needsRepoRoot": true,
+          "category": "diseno",
+          "labelEs": "Proyectos de diseño HTML"
+        }
+      ],
+      "installNotes": "Las skills cloud (openmotion, openmotion-game) requieren OAuth contra OpenMotion Cloud; ReelForge usa sólo el flujo local HyperFrames.",
+      "url": "https://github.com/nexu-io/openmotion"
+    },
+    {
+      "repo": "0xS4N4TG/papercut-explainer",
+      "summary": "Pipeline from link/topic to a 9:16 paper-cutout explainer reel: strategy, hook, 75-95 word script on a 10-beat spine, storyboard, voice, Remotion build with parallel agents, QA contact sheets.",
+      "engine": "remotion",
+      "deps": [
+        "node",
+        "remotion",
+        "ffmpeg",
+        "python (library/tools)",
+        "optional local Qwen3-TTS",
+        "whisper (alignment)"
+      ],
+      "license": "MIT",
+      "entry": [
+        "skills/papercut-explainer"
+      ],
+      "skills": [
+        {
+          "name": "papercut-explainer",
+          "path": "skills/papercut-explainer",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Explicador papercut (de punta a punta)"
+        },
+        {
+          "name": "papercut-strategy",
+          "path": "skills/papercut-strategy",
+          "needsRepoRoot": false,
+          "category": "guion",
+          "labelEs": "Estrategia y autopsia de reels"
+        },
+        {
+          "name": "papercut-hook",
+          "path": "skills/papercut-hook",
+          "needsRepoRoot": false,
+          "category": "hook",
+          "labelEs": "Gancho inicial"
+        },
+        {
+          "name": "papercut-script",
+          "path": "skills/papercut-script",
+          "needsRepoRoot": false,
+          "category": "guion",
+          "labelEs": "Guion de 10 beats"
+        },
+        {
+          "name": "papercut-storyboard",
+          "path": "skills/papercut-storyboard",
+          "needsRepoRoot": false,
+          "category": "storyboard",
+          "labelEs": "Storyboard papercut"
+        },
+        {
+          "name": "papercut-voice",
+          "path": "skills/papercut-voice",
+          "needsRepoRoot": true,
+          "category": "audio",
+          "labelEs": "Voz (TTS local o grabación)"
+        },
+        {
+          "name": "papercut-build",
+          "path": "skills/papercut-build",
+          "needsRepoRoot": true,
+          "category": "render",
+          "labelEs": "Construir y renderizar (Remotion)"
+        },
+        {
+          "name": "papercut-qa",
+          "path": "skills/papercut-qa",
+          "needsRepoRoot": true,
+          "category": "qa",
+          "labelEs": "Control de calidad (hojas de contacto)"
+        },
+        {
+          "name": "papercut-setup",
+          "path": "skills/papercut-setup",
+          "needsRepoRoot": true,
+          "category": "render",
+          "labelEs": "Instalación y diagnóstico"
+        }
+      ],
+      "installNotes": "Clone full repo; build/voice/qa depend on library/ (env.sh, new_episode.sh, tools/, voice/). install.sh + harnesses.sh link skills into agent dirs — review before running. No cloud API keys found.",
+      "url": "https://github.com/0xS4N4TG/papercut-explainer"
+    },
+    {
+      "repo": "nateherkai/herk-edit-kit",
+      "summary": "Talking-head editing kit: transcribe, cut silences and mistakes, storytelling, then HyperFrames/GSAP motion graphics; also short-form reels/ads and motion showreels.",
+      "engine": "hyperframes",
+      "deps": [
+        "node",
+        "hyperframes CLI",
+        "gsap",
+        "ffmpeg",
+        "whisper/transcription (OpenAI, Groq or Gemini)",
+        "python (few scripts)"
+      ],
+      "license": "MIT",
+      "entry": [
+        ".claude/skills/edit-video"
+      ],
+      "skills": [
+        {
+          "name": "edit-video",
+          "path": ".claude/skills/edit-video",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Edición completa de video"
+        },
+        {
+          "name": "cut-silences",
+          "path": ".claude/skills/cut-silences",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Cortar silencios"
+        },
+        {
+          "name": "cut-mistakes",
+          "path": ".claude/skills/cut-mistakes",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Cortar errores y repeticiones"
+        },
+        {
+          "name": "short-form-edit",
+          "path": ".claude/skills/short-form-edit",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Reel/Short desde talking-head"
+        },
+        {
+          "name": "short-form-video",
+          "path": ".claude/skills/short-form-video",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Short animado"
+        },
+        {
+          "name": "make-a-video",
+          "path": ".claude/skills/make-a-video",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Hacer un video (principiante)"
+        },
+        {
+          "name": "motion-showreel",
+          "path": ".claude/skills/motion-showreel",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Showreel de motion (10-30 s)"
+        },
+        {
+          "name": "video-storytelling",
+          "path": ".claude/skills/video-storytelling",
+          "needsRepoRoot": false,
+          "category": "guion",
+          "labelEs": "Narrativa del video"
+        },
+        {
+          "name": "hyperframes-video-beats",
+          "path": ".claude/skills/hyperframes-video-beats",
+          "needsRepoRoot": false,
+          "category": "storyboard",
+          "labelEs": "Beats visuales"
+        },
+        {
+          "name": "style-library",
+          "path": ".claude/skills/style-library",
+          "needsRepoRoot": true,
+          "category": "clonar-estilo",
+          "labelEs": "Biblioteca de estilos"
+        },
+        {
+          "name": "gsap",
+          "path": ".claude/skills/gsap",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Animación GSAP"
+        },
+        {
+          "name": "hyperframes",
+          "path": ".claude/skills/hyperframes",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Composición HyperFrames"
+        },
+        {
+          "name": "hyperframes-cli",
+          "path": ".claude/skills/hyperframes-cli",
+          "needsRepoRoot": false,
+          "category": "render",
+          "labelEs": "CLI HyperFrames (render)"
+        },
+        {
+          "name": "hyperframes-registry",
+          "path": ".claude/skills/hyperframes-registry",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Registro de bloques HyperFrames"
+        },
+        {
+          "name": "website-to-hyperframes",
+          "path": ".claude/skills/website-to-hyperframes",
+          "needsRepoRoot": false,
+          "category": "ads",
+          "labelEs": "Sitio web a video"
+        }
+      ],
+      "installNotes": "Same 15 skills duplicated in .agents/skills and .claude/skills. Uses repo scripts/ (preflight, new-video, EDL review), style-library/, style-templates/, assets/ → keep repo as workspace and npm install. Keys: ELEVENLABS_API_KEY (voice), OPENAI/GROQ/GEMINI_API_KEY (transcription/LLM).",
+      "url": "https://github.com/nateherkai/herk-edit-kit"
+    },
+    {
+      "repo": "edenfunf/reelmimic",
+      "summary": "Reference-video style cloner plus 36 HyperFrames skills (faceless explainer, product launch, PR/music-to-video, captions, whiteboard, paper cutout, pixel art, anime, Blender product film), with a local Express/React web app.",
+      "engine": "hyperframes",
+      "deps": [
+        "node",
+        "hyperframes CLI",
+        "ffmpeg",
+        "python (requirements.txt)",
+        "whisper",
+        "optional blender (GPU, headless)",
+        "p5.js/p5.brush",
+        "three.js",
+        "express app (app/)"
+      ],
+      "license": "MIT",
+      "entry": [
+        ".claude/skills/video-clone"
+      ],
+      "skills": [
+        {
+          "name": "video-clone",
+          "path": ".claude/skills/video-clone",
+          "needsRepoRoot": true,
+          "category": "clonar-estilo",
+          "labelEs": "Clonar estilo de un video de referencia"
+        },
+        {
+          "name": "faceless-explainer",
+          "path": ".claude/skills/faceless-explainer",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Explicador sin rostro"
+        },
+        {
+          "name": "product-launch-video",
+          "path": ".claude/skills/product-launch-video",
+          "needsRepoRoot": true,
+          "category": "ads",
+          "labelEs": "Video de lanzamiento de producto"
+        },
+        {
+          "name": "pr-to-video",
+          "path": ".claude/skills/pr-to-video",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Pull request a video"
+        },
+        {
+          "name": "music-to-video",
+          "path": ".claude/skills/music-to-video",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Música a video"
+        },
+        {
+          "name": "talking-head-recut",
+          "path": ".claude/skills/talking-head-recut",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Re-edición de talking-head"
+        },
+        {
+          "name": "embedded-captions",
+          "path": ".claude/skills/embedded-captions",
+          "needsRepoRoot": true,
+          "category": "subtitulos",
+          "labelEs": "Subtítulos integrados"
+        },
+        {
+          "name": "captions-overlay",
+          "path": ".claude/skills/captions-overlay",
+          "needsRepoRoot": true,
+          "category": "subtitulos",
+          "labelEs": "Subtítulos superpuestos"
+        },
+        {
+          "name": "slideshow",
+          "path": ".claude/skills/slideshow",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Presentación animada"
+        },
+        {
+          "name": "general-video",
+          "path": ".claude/skills/general-video",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Video general"
+        },
+        {
+          "name": "motion-graphics",
+          "path": ".claude/skills/motion-graphics",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Motion graphics"
+        },
+        {
+          "name": "whiteboard",
+          "path": ".claude/skills/whiteboard",
+          "needsRepoRoot": false,
+          "category": "explainer",
+          "labelEs": "Pizarra (whiteboard)"
+        },
+        {
+          "name": "paper-cutout",
+          "path": ".claude/skills/paper-cutout",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Recortes de papel"
+        },
+        {
+          "name": "pixel-art",
+          "path": ".claude/skills/pixel-art",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Pixel art"
+        },
+        {
+          "name": "painted-animation",
+          "path": ".claude/skills/painted-animation",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Animación pintada (p5.brush)"
+        },
+        {
+          "name": "anime-cel",
+          "path": ".claude/skills/anime-cel",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Anime cel"
+        },
+        {
+          "name": "crayon-storybook",
+          "path": ".claude/skills/crayon-storybook",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Cuento en crayón"
+        },
+        {
+          "name": "blender-product-film",
+          "path": ".claude/skills/blender-product-film",
+          "needsRepoRoot": true,
+          "category": "ads",
+          "labelEs": "Film de producto 3D (Blender)"
+        },
+        {
+          "name": "cut-the-curve",
+          "path": ".claude/skills/cut-the-curve",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Corte en curva"
+        },
+        {
+          "name": "seam-craft",
+          "path": ".claude/skills/seam-craft",
+          "needsRepoRoot": false,
+          "category": "edicion",
+          "labelEs": "Transiciones invisibles"
+        },
+        {
+          "name": "oversized-cursor",
+          "path": ".claude/skills/oversized-cursor",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Cursor gigante (demo UI)"
+        },
+        {
+          "name": "motion-doctrine",
+          "path": ".claude/skills/motion-doctrine",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Doctrina de movimiento (puerta)"
+        },
+        {
+          "name": "media-use",
+          "path": ".claude/skills/media-use",
+          "needsRepoRoot": true,
+          "category": "audio",
+          "labelEs": "Música, SFX y voz"
+        },
+        {
+          "name": "ffmpeg",
+          "path": ".claude/skills/ffmpeg",
+          "needsRepoRoot": false,
+          "category": "render",
+          "labelEs": "FFmpeg"
+        },
+        {
+          "name": "figma",
+          "path": ".claude/skills/figma",
+          "needsRepoRoot": false,
+          "category": "storyboard",
+          "labelEs": "Importar de Figma"
+        },
+        {
+          "name": "frontend-design",
+          "path": ".claude/skills/frontend-design",
+          "needsRepoRoot": false,
+          "category": "storyboard",
+          "labelEs": "Diseño frontend"
+        },
+        {
+          "name": "remotion-to-hyperframes",
+          "path": ".claude/skills/remotion-to-hyperframes",
+          "needsRepoRoot": false,
+          "category": "render",
+          "labelEs": "Migrar Remotion a HyperFrames"
+        },
+        {
+          "name": "hyperframes",
+          "path": ".claude/skills/hyperframes",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "HyperFrames"
+        },
+        {
+          "name": "hyperframes-animation",
+          "path": ".claude/skills/hyperframes-animation",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Animación HyperFrames"
+        },
+        {
+          "name": "hyperframes-audio",
+          "path": ".claude/skills/hyperframes-audio",
+          "needsRepoRoot": false,
+          "category": "audio",
+          "labelEs": "Audio HyperFrames"
+        },
+        {
+          "name": "hyperframes-cli",
+          "path": ".claude/skills/hyperframes-cli",
+          "needsRepoRoot": false,
+          "category": "render",
+          "labelEs": "CLI HyperFrames"
+        },
+        {
+          "name": "hyperframes-core",
+          "path": ".claude/skills/hyperframes-core",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Núcleo HyperFrames"
+        },
+        {
+          "name": "hyperframes-creative",
+          "path": ".claude/skills/hyperframes-creative",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Creativo HyperFrames"
+        },
+        {
+          "name": "hyperframes-keyframes",
+          "path": ".claude/skills/hyperframes-keyframes",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Keyframes HyperFrames"
+        },
+        {
+          "name": "hyperframes-registry",
+          "path": ".claude/skills/hyperframes-registry",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Registro HyperFrames"
+        },
+        {
+          "name": "hyperframes-studio",
+          "path": ".claude/skills/hyperframes-studio",
+          "needsRepoRoot": false,
+          "category": "render",
+          "labelEs": "Studio HyperFrames"
+        }
+      ],
+      "installNotes": "Heaviest repo: app/ (Express+React+multer), requirements.txt, install.sh/.bat, start.sh/.bat, secrets.example.json. Keys: GEMINI_API_KEY/GOOGLE_API_KEY (video analysis for cloning), ELEVENLABS_API_KEY, PIXABAY_KEY + FREESOUND_KEY (stock music/SFX), occasional OPENAI/GROQ. hyperframes-cli docs mention a `telemetry` command (HyperFrames CLI telemetry; check opt-out).",
+      "url": "https://github.com/edenfunf/reelmimic"
+    },
+    {
+      "repo": "artemnovitckii/claude-animation-skills",
+      "summary": "11 stylized animation presets (kurzgesagt, stick figure, low-poly, minecraft, map route, graph, 3D exploded breakdown, Zach D Films 3D) rendered via a small kit (Python + Playwright + three.js).",
+      "engine": "custom (html/three.js captured with playwright + ffmpeg)",
+      "deps": [
+        "python",
+        "node",
+        "playwright",
+        "three",
+        "@fontsource/montserrat",
+        "ffmpeg",
+        "optional ElevenLabs"
+      ],
+      "license": "MIT",
+      "entry": [
+        "skills/kurzgesagt"
+      ],
+      "skills": [
+        {
+          "name": "breakdown",
+          "path": "skills/breakdown",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Despiece 3D (exploded view)"
+        },
+        {
+          "name": "dan-koe",
+          "path": "skills/dan-koe",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Estilo Dan Koe"
+        },
+        {
+          "name": "graph",
+          "path": "skills/graph",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Gráficas animadas"
+        },
+        {
+          "name": "kurzgesagt",
+          "path": "skills/kurzgesagt",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Estilo Kurzgesagt"
+        },
+        {
+          "name": "low-poly",
+          "path": "skills/low-poly",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Low-poly"
+        },
+        {
+          "name": "map-route",
+          "path": "skills/map-route",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Ruta en mapa"
+        },
+        {
+          "name": "minecraft",
+          "path": "skills/minecraft",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Estilo Minecraft"
+        },
+        {
+          "name": "minimalistic-graphics",
+          "path": "skills/minimalistic-graphics",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Gráficos minimalistas"
+        },
+        {
+          "name": "stick-figure",
+          "path": "skills/stick-figure",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Monigotes (stick figure)"
+        },
+        {
+          "name": "zach-3d-films",
+          "path": "skills/zach-3d-films",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Estilo Zach 3D"
+        },
+        {
+          "name": "zach-d-films",
+          "path": "skills/zach-d-films",
+          "needsRepoRoot": true,
+          "category": "animacion",
+          "labelEs": "Estilo Zach D Films (three.js)"
+        }
+      ],
+      "installNotes": "All skills call kit/ (anim.py, words.py, setup.sh, package.json) → install kit via npm install + playwright browsers. ELEVENLABS_API_KEY optional for voiceover. install.sh copies skills+kit; no curl|bash found.",
+      "url": "https://github.com/artemnovitckii/claude-animation-skills"
+    },
+    {
+      "repo": "artemnovitckii/claude-editing-skills",
+      "summary": "11 talking-head reel edit formats (behind-the-person cutout, split-screen, picture stack, ranking list, orbit, shape-shift, visual notes, trial-reel variants) using speaker segmentation and word-level transcription.",
+      "engine": "custom (python + ffmpeg, segmentation cutout)",
+      "deps": [
+        "python",
+        "ffmpeg",
+        "segmentation model (cutout.py)",
+        "Groq Whisper transcription",
+        "fonts"
+      ],
+      "license": "MIT",
+      "entry": [
+        "skills/trial-reels"
+      ],
+      "skills": [
+        {
+          "name": "behind-the-person",
+          "path": "skills/behind-the-person",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Contenido detrás de la persona"
+        },
+        {
+          "name": "explainer",
+          "path": "skills/explainer",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Explicador con talking-head"
+        },
+        {
+          "name": "orbit-reel",
+          "path": "skills/orbit-reel",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Reel en órbita"
+        },
+        {
+          "name": "picture-stack",
+          "path": "skills/picture-stack",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Pila de imágenes"
+        },
+        {
+          "name": "ranking-list",
+          "path": "skills/ranking-list",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Lista de ranking"
+        },
+        {
+          "name": "scene-switch",
+          "path": "skills/scene-switch",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Cambio de escena"
+        },
+        {
+          "name": "shape-shift",
+          "path": "skills/shape-shift",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Cambio de forma"
+        },
+        {
+          "name": "split-screen",
+          "path": "skills/split-screen",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Pantalla dividida"
+        },
+        {
+          "name": "storytelling",
+          "path": "skills/storytelling",
+          "needsRepoRoot": true,
+          "category": "guion",
+          "labelEs": "Storytelling"
+        },
+        {
+          "name": "trial-reels",
+          "path": "skills/trial-reels",
+          "needsRepoRoot": true,
+          "category": "hook",
+          "labelEs": "3 variantes para trial reels de IG"
+        },
+        {
+          "name": "visual-notes",
+          "path": "skills/visual-notes",
+          "needsRepoRoot": true,
+          "category": "subtitulos",
+          "labelEs": "Notas visuales"
+        }
+      ],
+      "installNotes": "All skills depend on kit/ (reel.py, cutout.py, transcribe.py, style_template.py, setup.sh) and assets/. Key: GROQ_API_KEY (transcription). setup.sh likely pip-installs a segmentation model — review before running.",
+      "url": "https://github.com/artemnovitckii/claude-editing-skills"
+    },
+    {
+      "repo": "kurbaitaev/ghost-editor",
+      "summary": "Single skill that turns a raw phone talking-head recording into a finished edit: autocut, captions, b-roll, memes/emoji/SFX/music/LUTs, style recipes, approval sheet and all-frames QA.",
+      "engine": "hyperframes + python/ffmpeg",
+      "deps": [
+        "python (~100 scripts)",
+        "ffmpeg (x264)",
+        "hyperframes (pinned HF_VERSION)",
+        "whisper",
+        "local models in library/models",
+        "node (tools/paper shaders, esbuild)"
+      ],
+      "license": "MIT",
+      "entry": [
+        "SKILL.md"
+      ],
+      "skills": [
+        {
+          "name": "ghost-editor",
+          "path": "SKILL.md",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Editor fantasma (talking-head a edición final)"
+        }
+      ],
+      "installNotes": "Repo root IS the skill: needs library/, recipes/, references/, scripts/, styles/, templates/, taste.json, people-rules.json. Keys: GEMINI_API_KEY (heavy use, vision/analysis), ELEVENLABS_API_KEY. people-rules.json is committed (check contents; example file also present). Bundled memes/music may carry their own licenses.",
+      "url": "https://github.com/kurbaitaev/ghost-editor"
+    },
+    {
+      "repo": "LemonFace0309/charles-skills",
+      "summary": "20 general skills; the video-relevant ones are in skills/editing (3D explainers, arcade assets, reel/TikTok editing, explainer assets, reel plans, scripting+voice). The rest are design/app/Mac utilities.",
+      "engine": "custom (python + ffmpeg; fal.ai image/video generation)",
+      "deps": [
+        "python",
+        "ffmpeg",
+        "node (repo scripts)",
+        "fal.ai",
+        "OpenAI (images/TTS)",
+        "whisper"
+      ],
+      "license": "MIT",
+      "entry": [
+        "skills/editing/charles-claude-editing"
+      ],
+      "skills": [
+        {
+          "name": "charles-claude-editing",
+          "path": "skills/editing/charles-claude-editing",
+          "needsRepoRoot": false,
+          "category": "edicion",
+          "labelEs": "Edición de reel/TikTok"
+        },
+        {
+          "name": "charles-reel-plans",
+          "path": "skills/editing/charles-reel-plans",
+          "needsRepoRoot": false,
+          "category": "storyboard",
+          "labelEs": "Plan de reel"
+        },
+        {
+          "name": "charles-scripting-voice",
+          "path": "skills/editing/charles-scripting-voice",
+          "needsRepoRoot": false,
+          "category": "guion",
+          "labelEs": "Guion y voz"
+        },
+        {
+          "name": "charles-3d-explainers",
+          "path": "skills/editing/charles-3d-explainers",
+          "needsRepoRoot": false,
+          "category": "explainer",
+          "labelEs": "Explicadores 3D"
+        },
+        {
+          "name": "charles-explainers-assets",
+          "path": "skills/editing/charles-explainers-assets",
+          "needsRepoRoot": false,
+          "category": "explainer",
+          "labelEs": "Assets para explicadores"
+        },
+        {
+          "name": "charles-arcade-assets",
+          "path": "skills/editing/charles-arcade-assets",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Assets estilo arcade"
+        },
+        {
+          "name": "charles-ux-animation",
+          "path": "skills/design/charles-ux-animation",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Animación UX"
+        },
+        {
+          "name": "charles-create-posters",
+          "path": "skills/drops/charles-create-posters",
+          "needsRepoRoot": false,
+          "category": "ads",
+          "labelEs": "Pósters / portadas"
+        },
+        {
+          "name": "charles-unslop",
+          "path": "skills/design/charles-unslop",
+          "needsRepoRoot": false,
+          "category": "qa",
+          "labelEs": "Quitar aspecto genérico de IA"
+        }
+      ],
+      "installNotes": "Skills are self-contained folders (templates/ shared; scripts/link-skills.sh symlinks them). Keys: FAL_KEY (main, generation), OPENAI_API_KEY, occasionally GROQ. qol/* skills are Mac-only and unrelated to video; skip. App-audit/design skills omitted as out of scope.",
+      "url": "https://github.com/LemonFace0309/charles-skills"
+    },
+    {
+      "repo": "Sunwood-ai-labs/hyperframes-motion-reel-skill",
+      "summary": "Single skill that turns a one-line theme into a beat-synced (120 BPM/60 FPS) showreel-grade motion-graphics MP4 with HyperFrames, GSAP and a code-generated WAV score.",
+      "engine": "hyperframes",
+      "deps": [
+        "node",
+        "npx hyperframes (Apache-2.0)",
+        "gsap",
+        "ffmpeg/ffprobe"
+      ],
+      "license": "MIT",
+      "entry": [
+        "SKILL.md"
+      ],
+      "skills": [
+        {
+          "name": "hyperframes-motion-reel",
+          "path": "SKILL.md",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Reel de motion graphics a ritmo"
+        }
+      ],
+      "installNotes": "Clone repo as ~/.claude/skills/hyperframes-motion-reel (only SKILL.md matters; docs/ is a VitePress site). SKILL.md is in Japanese. No API keys.",
+      "url": "https://github.com/Sunwood-ai-labs/hyperframes-motion-reel-skill"
+    },
+    {
+      "repo": "mrpaidsocial/mrpaidsocial-video-editor-agent",
+      "summary": "Full agentic short-form ad editing studio: style cloning, branded ad edits with karaoke captions, sound design, automated QA loop, review canvas and CapCut export.",
+      "engine": "hyperframes",
+      "deps": [
+        "node",
+        "hyperframes",
+        "ffmpeg",
+        "whisper.cpp",
+        "python3 (pillow,numpy,scipy)",
+        "tsx",
+        "zod",
+        "dotenv"
+      ],
+      "license": "none (no LICENSE file)",
+      "entry": [
+        ".claude/skills/video-edit-pipeline/SKILL.md"
+      ],
+      "skills": [
+        {
+          "name": "video-edit-pipeline",
+          "path": ".claude/skills/video-edit-pipeline",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Pipeline maestro de edicion"
+        },
+        {
+          "name": "reel-style-clone",
+          "path": ".claude/skills/reel-style-clone",
+          "needsRepoRoot": true,
+          "category": "clonar-estilo",
+          "labelEs": "Clonar estilo de un reel"
+        },
+        {
+          "name": "branded-ad-edit",
+          "path": ".claude/skills/branded-ad-edit",
+          "needsRepoRoot": true,
+          "category": "ads",
+          "labelEs": "Edicion de anuncio con marca"
+        },
+        {
+          "name": "sound-design",
+          "path": ".claude/skills/sound-design",
+          "needsRepoRoot": true,
+          "category": "audio",
+          "labelEs": "Diseno sonoro"
+        },
+        {
+          "name": "ai-audio-sound-design",
+          "path": ".claude/skills/ai-audio-sound-design",
+          "needsRepoRoot": true,
+          "category": "audio",
+          "labelEs": "SFX con IA (ElevenLabs)"
+        },
+        {
+          "name": "video-qa",
+          "path": ".claude/skills/video-qa",
+          "needsRepoRoot": true,
+          "category": "qa",
+          "labelEs": "Control de calidad de video"
+        },
+        {
+          "name": "video-review-canvas",
+          "path": ".claude/skills/video-review-canvas",
+          "needsRepoRoot": true,
+          "category": "qa",
+          "labelEs": "Lienzo de revision"
+        },
+        {
+          "name": "edl-tighten",
+          "path": ".claude/skills/edl-tighten",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Ajustar cortes (EDL)"
+        },
+        {
+          "name": "hook-variations",
+          "path": ".claude/skills/hook-variations",
+          "needsRepoRoot": true,
+          "category": "hook",
+          "labelEs": "Variaciones de gancho"
+        },
+        {
+          "name": "hook-splitter",
+          "path": ".claude/skills/hook-splitter",
+          "needsRepoRoot": true,
+          "category": "hook",
+          "labelEs": "Separar ganchos"
+        },
+        {
+          "name": "edits-hook-overlay",
+          "path": ".claude/skills/edits-hook-overlay",
+          "needsRepoRoot": true,
+          "category": "hook",
+          "labelEs": "Overlay de gancho estilo Edits"
+        },
+        {
+          "name": "reel-recut",
+          "path": ".claude/skills/reel-recut",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Re-cortar reel"
+        },
+        {
+          "name": "recap-video",
+          "path": ".claude/skills/recap-video",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Video resumen"
+        },
+        {
+          "name": "talking-head-image-overlays",
+          "path": ".claude/skills/talking-head-image-overlays",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Overlays sobre talking head"
+        },
+        {
+          "name": "pre-shoot-edit",
+          "path": ".claude/skills/pre-shoot-edit",
+          "needsRepoRoot": true,
+          "category": "storyboard",
+          "labelEs": "Plan previo a grabacion"
+        },
+        {
+          "name": "arcads-video-edit",
+          "path": ".claude/skills/arcads-video-edit",
+          "needsRepoRoot": true,
+          "category": "ads",
+          "labelEs": "Edicion con Arcads"
+        },
+        {
+          "name": "arcads-broll",
+          "path": ".claude/skills/arcads-broll",
+          "needsRepoRoot": true,
+          "category": "ads",
+          "labelEs": "B-roll con Arcads"
+        },
+        {
+          "name": "openart-broll",
+          "path": ".claude/skills/openart-broll",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "B-roll con OpenArt"
+        },
+        {
+          "name": "broll-capture",
+          "path": ".claude/skills/broll-capture",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Captura de B-roll"
+        },
+        {
+          "name": "capcut-export",
+          "path": ".claude/skills/capcut-export",
+          "needsRepoRoot": true,
+          "category": "render",
+          "labelEs": "Exportar a CapCut"
+        },
+        {
+          "name": "naming-convention",
+          "path": ".claude/skills/naming-convention",
+          "needsRepoRoot": true,
+          "category": "edicion",
+          "labelEs": "Convencion de nombres"
+        }
+      ],
+      "installNotes": "Skills reference tools/editor/editor.py, tools/video-qa and MASTER_CONTEXT.md: keep the repo intact and use its setup.sh --link-skills (review it first) or symlink. Keys: ELEVENLABS_API_KEY (sound), GEMINI/OPENAI (optional), ARCADS_API_KEY/ARCADS_BASIC_AUTH, OpenArt MCP, here.now creds (~/.herenow, publishes the review canvas externally). No LICENSE: treat as all-rights-reserved; link, don't redistribute.",
+      "url": "https://github.com/mrpaidsocial/mrpaidsocial-video-editor-agent"
+    },
+    {
+      "repo": "haiderfarooq3/paper-reel",
+      "summary": "18-25s faceless 9:16 explainer reels in a cut-paper Claude-mascot style, fully local (Kokoro TTS, whisper.cpp word timing, canvas + Playwright + ffmpeg).",
+      "engine": "canvas+playwright",
+      "deps": [
+        "node",
+        "playwright 1.58 + chromium",
+        "ffmpeg",
+        "whisper-cli + model",
+        "python3 + kokoro model",
+        "fonts"
+      ],
+      "license": "MIT",
+      "entry": [
+        "SKILL.md",
+        "bin/reel"
+      ],
+      "skills": [
+        {
+          "name": "paper-reel",
+          "path": ".",
+          "needsRepoRoot": true,
+          "category": "explainer",
+          "labelEs": "Explainer de papel recortado"
+        }
+      ],
+      "installNotes": "SKILL.md drives bin/reel + tools/*.mjs + kit/templates/styles in the same folder: clone the whole repo as ~/.claude/skills/paper-reel (skills/paper-reel/SKILL.md is a duplicate for plugin layout). Run `bin/reel doctor` first. No API keys.",
+      "url": "https://github.com/haiderfarooq3/paper-reel"
+    },
+    {
+      "repo": "rediumvex/viral-hooks-skill",
+      "summary": "Generates 3 hook variants for short-form video from a database of 100 viral hook formulas grouped by 10 psychology triggers.",
+      "engine": "none (prompt-only)",
+      "deps": [],
+      "license": "MIT",
+      "entry": [
+        "SKILL.md"
+      ],
+      "skills": [
+        {
+          "name": "viral-hooks",
+          "path": ".",
+          "needsRepoRoot": true,
+          "category": "hook",
+          "labelEs": "Ganchos virales"
+        }
+      ],
+      "installNotes": "Copy SKILL.md + hooks-database.md together (sibling file). index.html/preview.html are a static demo. hooks-database.md: 203 lines; '## Category NN — Name' headers, each followed by a '**Why it works:**' line and a markdown table | ID | Formula | Example | Platform | with IDs 001-100; [bracketed] placeholders in Formula. Trivially parseable with regex (category header + table rows).",
+      "url": "https://github.com/rediumvex/viral-hooks-skill"
+    },
+    {
+      "repo": "Chamanrajragu/purffle-shorts",
+      "summary": "Python app (CLI + web Studio + MCP server) that autogenerates faceless Shorts (LLM script, free neural TTS, stock/AI footage, word captions, SFX), clips podcasts, and uploads/schedules to YouTube/TikTok/Instagram.",
+      "engine": "python+ffmpeg",
+      "deps": [
+        "python 3.10-3.13",
+        "ffmpeg",
+        "espeak-ng",
+        "edge-tts (free MS voices)",
+        "uv/pip"
+      ],
+      "license": "MIT",
+      "entry": [
+        "purffle-shorts (purffle_shorts.cli:main)",
+        "purffle-studio (GUI)",
+        "purffle-shorts mcp",
+        "purffle-shorts demo --style chat"
+      ],
+      "skills": [],
+      "installNotes": "Not a skill: integrate as an external CLI/MCP backend (pip install from the local clone; avoid uvx git+). Optional keys via .env: LLM (OPENAI/ANTHROPIC/GEMINI/GROQ/OPENROUTER/DEEPSEEK/XAI/MISTRAL/TOGETHER/LLM_API_KEY or Ollama), PEXELS/PIXABAY/POLLINATIONS, ELEVENLABS, YOUTUBE_API_KEY/YT_TOKEN, INSTAGRAM_ACCESS_TOKEN, UPLOAD_POST_API_KEY, STUDIO_TOKEN. The 'analytics' module only pulls YouTube view stats for the user's own channel (not telemetry). Autopilot can auto-upload: disable publishing by default. Studio binds :8765; keep it on 127.0.0.1.",
+      "url": "https://github.com/Chamanrajragu/purffle-shorts"
+    },
+    {
+      "repo": "Maartenlouis/remotion-ads",
+      "summary": "Remotion-based ad and explainer creation (9:16 reels, 16:9 explainers, 4:5 carousels) with ElevenLabs/Gemini voiceover, word-level captions, music, copywriting frameworks and URL-to-video.",
+      "engine": "remotion",
+      "deps": [
+        "node",
+        "remotion (user project)",
+        "ffmpeg",
+        "browser-use-sdk"
+      ],
+      "license": "MIT (Remotion itself needs a Company License for orgs >3 people)",
+      "entry": [
+        "SKILL.md"
+      ],
+      "skills": [
+        {
+          "name": "remotion-ads",
+          "path": ".",
+          "needsRepoRoot": true,
+          "category": "ads",
+          "labelEs": "Anuncios con Remotion"
+        }
+      ],
+      "installNotes": "SKILL.md links references/*.md, assets/ and scripts/ (generate.js, gemini-tts.mjs, url-to-scenes.js, suno-direct.ts): copy the whole repo as the skill dir; copy brand-config-template.md -> brand-config.md. Keys: ELEVENLABS_API_KEY (voice/SFX), GEMINI_API_KEY (alt TTS), SUNO_API_KEY/SUNO_AUTH_TOKEN + BROWSER_USE_API_KEY (music via cloud browser automation of Suno: ToS risk, keep optional).",
+      "url": "https://github.com/Maartenlouis/remotion-ads"
+    },
+    {
+      "repo": "tuzhechen2005/opus-video-skills",
+      "summary": "Two code-rendered video skills: kinetic-typography showreels with three.js layers and painterly p5.brush animations, rendered frame by frame in headless Chrome and encoded with ffmpeg.",
+      "engine": "canvas/webgl+puppeteer",
+      "deps": [
+        "node",
+        "puppeteer-core 25 + system Chrome",
+        "three 0.160",
+        "p5 2.x",
+        "p5.brush 2.x",
+        "ffmpeg"
+      ],
+      "license": "MIT",
+      "entry": [
+        "skills/kinetic-reel/SKILL.md",
+        "skills/painted-animation/SKILL.md"
+      ],
+      "skills": [
+        {
+          "name": "kinetic-reel",
+          "path": "skills/kinetic-reel",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Reel de tipografia cinetica"
+        },
+        {
+          "name": "painted-animation",
+          "path": "skills/painted-animation",
+          "needsRepoRoot": false,
+          "category": "animacion",
+          "labelEs": "Animacion pintada a pincel"
+        }
+      ],
+      "installNotes": "Each skill dir is self-contained (references/, scripts/new_project.sh, template/ with package.json): copy the whole skill dir to ~/.claude/skills/<name>. new_project.sh is bash (use Git Bash on Windows). examples/ are large and can be skipped. No API keys.",
+      "url": "https://github.com/tuzhechen2005/opus-video-skills"
+    }
+  ]
+}

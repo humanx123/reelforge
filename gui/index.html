@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' rf:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' rf: data:; media-src 'self' rf:; frame-src rf:" />
+  <title>ReelForge</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand"><span class="logo">▶</span> REELFORGE</div>
+    <button class="primary wide" data-nav="new">＋ Nuevo reel</button>
+    <div class="side-title">Proyectos <span id="proj-count" class="muted"></span></div>
+    <ul id="projects"></ul>
+    <div class="side-foot">
+      <button class="ghost wide" data-nav="themes">🎨 Temas</button>
+      <button class="ghost wide" data-nav="skills">🧩 Skills</button>
+      <button class="ghost wide" data-nav="voice">🎙 Voz</button>
+      <button class="ghost wide" data-nav="doctor">🩺 Doctor</button>
+      <div class="muted tiny" id="paths"></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <section id="view-empty" class="view">
+      <div class="empty">
+        <h1>Crea reels animados</h1>
+        <p class="muted">HTML + GSAP → MP4 con HyperFrames. Claude Code y 126 skills de video para generar y mejorar.</p>
+        <button class="primary" data-nav="new">＋ Nuevo reel</button>
+      </div>
+    </section>
+
+    <section id="view-new" class="view hidden">
+      <h2>Nuevo reel</h2>
+      <form id="new-form" class="grid2">
+        <label>Título<input name="title" required placeholder="Cómo crecer en Instagram" /></label>
+        <label>Formato<select name="preset" id="new-preset"></select></label>
+        <label>Tema visual<select name="theme" id="new-theme"></select></label>
+        <label>Estilo de animación<select name="style" id="new-style"></select></label>
+        <div class="span2 elements-box"><span class="muted tiny">Elementos visuales</span><div class="elements" id="new-elements"></div></div>
+        <label>Duración (s)<input name="duration" type="number" min="6" max="180" value="15" /></label>
+        <label class="span2">Hook (0–3 s)
+          <div class="row"><input name="hook" id="new-hook" placeholder="Deja de publicar sin esto" /><button type="button" class="ghost" id="open-hooks">💡 Base de hooks</button></div>
+        </label>
+        <label class="span2">Guion <span class="muted tiny">una frase por línea o separada por punto</span><textarea name="script" rows="5" placeholder="Uno. Dos. Tres."></textarea></label>
+        <label>CTA<input name="cta" value="Síguenos para más" /></label>
+        <label>Usuario<input name="handle" value="@tucuenta" /></label>
+        <div class="span2 end-image"><span class="muted tiny">Logo o imagen final (últimos 3 s)</span>
+          <div class="row"><button type="button" class="ghost small" id="new-end-pick">🖼 Elegir imagen</button><span id="new-end-name" class="muted tiny">sin imagen</span><button type="button" class="ghost small" id="new-end-clear">✕ Quitar</button></div></div>
+        <div class="span2 actions">
+          <button class="ghost" type="button" id="new-chat">💬 Empezar con el chat (sólo título)</button>
+          <button class="primary" type="submit">Crear proyecto</button>
+        </div>
+      </form>
+      <div id="hooks-panel" class="card hidden">
+        <div class="row between"><h3>Base de hooks virales</h3><input id="hook-search" placeholder="Buscar…" /></div>
+        <div id="hook-list" class="hook-list"></div>
+        <div id="hook-fill" class="hidden"></div>
+      </div>
+    </section>
+
+    <section id="view-project" class="view hidden">
+      <div class="proj-head row between">
+        <div><h2 id="p-title"></h2><div class="muted tiny" id="p-dir"></div></div>
+        <div class="row">
+          <button class="ghost" id="p-open-folder">📂 Carpeta</button>
+          <button class="ghost" id="p-open-html">📝 index.html</button>
+        </div>
+      </div>
+      <div class="proj-grid">
+        <div class="preview-col">
+          <div class="stage-wrap"><div id="stage"><iframe id="frame" title="vista previa"></iframe></div></div>
+          <div class="transport row">
+            <button id="play" class="ghost">▶</button>
+            <input id="scrub" type="range" min="0" max="1000" value="0" />
+            <span id="time" class="mono tiny">0.0s</span>
+            <button id="reload" class="ghost" title="Recargar">⟳</button>
+          </div>
+        </div>
+        <div class="panel-col">
+          <nav class="tabs">
+            <button data-tab="chat" class="active">💬 Guía IA</button>
+            <button data-tab="edit">Contenido</button>
+            <button data-tab="ai">IA + skills</button>
+            <button data-tab="render">Render</button>
+            <button data-tab="tools">FFmpeg</button>
+          </nav>
+
+          <div class="tab chat" id="tab-chat">
+            <div class="chat-head row between">
+              <ol id="chat-stages" class="stages"></ol>
+              <button class="ghost small" id="chat-reset" title="Borrar la conversación">↺ Reiniciar</button>
+            </div>
+            <div id="chat-msgs" class="chat-msgs"></div>
+            <div id="chat-chips" class="chips"></div>
+            <div class="chat-input">
+              <textarea id="chat-input" rows="2" placeholder="Cuéntame tu idea… (Enter envía, Shift+Enter salto de línea)"></textarea>
+              <div class="col">
+                <button class="primary" id="chat-send">Enviar</button>
+                <button class="ghost hidden" id="chat-stop">⏹ Parar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab hidden" id="tab-edit">
+            <form id="edit-form" class="grid2">
+              <label class="span2">Título<input name="title" /></label>
+              <label>Formato<select name="preset" id="e-preset"></select></label>
+              <label>Tema<select name="theme" id="e-theme"></select></label>
+              <label>Estilo de animación<select name="style" id="e-style"></select></label>
+              <div class="span2 elements-box"><span class="muted tiny">Elementos visuales</span><div class="elements" id="e-elements"></div>
+                <div class="row"><button type="button" class="ghost small" id="suggest-style">✨ Sugerir con Claude</button><span id="suggest-note" class="muted tiny"></span></div></div>
+              <label>Duración (s)<input name="duration" type="number" min="6" max="180" /></label>
+              <label>Usuario<input name="handle" /></label>
+              <label class="span2">Hook<input name="hook" /></label>
+              <label class="span2">Guion<textarea name="script" rows="5"></textarea></label>
+              <label class="span2">CTA<input name="cta" /></label>
+              <div class="span2 end-image"><span class="muted tiny">Logo o imagen final (últimos 3 s). Al cambiarla, usa "Guardar y regenerar plantilla".</span>
+                <div class="row"><button type="button" class="ghost small" id="e-end-pick">🖼 Elegir imagen</button><span id="e-end-name" class="muted tiny">sin imagen</span><button type="button" class="ghost small" id="e-end-clear">✕ Quitar</button></div></div>
+              <div class="span2 voice-over"><span class="muted tiny">Voz en off: texto que se narra y voz que lo lee</span>
+                <textarea id="vo-text" rows="4" placeholder="Vacío = se narra hook + guion + CTA"></textarea>
+                <div class="row"><select id="vo-voice"><option value="">Cargando voces…</option></select><button type="button" class="ghost small" id="vo-fill">↺ Usar hook + guion + CTA</button><button type="button" class="ghost small" id="vo-listen">🔊 Escuchar</button></div>
+                <span id="vo-note" class="muted tiny"></span></div>
+              <div class="span2 actions">
+                <button type="button" class="ghost" id="save-only">Guardar datos</button>
+                <button type="submit" class="primary">Guardar y regenerar plantilla</button>
+              </div>
+              <p class="span2 muted tiny">“Regenerar” reescribe index.html desde la plantilla (pierde ediciones hechas por Claude). “Guardar datos” sólo actualiza reelforge.json.</p>
+            </form>
+          </div>
+
+          <div class="tab hidden" id="tab-ai">
+            <label>Modo<select id="gen-mode"></select></label>
+            <label>Creatividad<select id="gen-creativity"><option value="conservador">Conservador · fiel al guion</option><option value="equilibrado" selected>Equilibrado</option><option value="atrevido">Atrevido · ideas visuales propias</option></select></label>
+            <label id="gen-instr-wrap" class="hidden">Instrucción<textarea id="gen-instr" rows="3" placeholder="Haz que el hook entre con un zoom y glitch…"></textarea></label>
+            <div class="row between"><div class="side-title">Pipeline de skills <span id="pipe-count" class="muted"></span></div><input id="skill-filter" placeholder="Filtrar…" /></div>
+            <div id="pipeline" class="pipeline"></div>
+            <div class="actions"><button class="primary" id="gen-run">✨ Generar con Claude</button></div>
+          </div>
+
+          <div class="tab hidden" id="tab-render">
+            <div class="grid2">
+              <label>Calidad<select id="r-quality"><option value="draft">draft (rápido)</option><option value="looks">looks</option><option value="delivery">delivery (final)</option></select></label>
+              <label>Formato<select id="r-format"><option>mp4</option><option>webm</option><option>mov</option><option>gif</option></select></label>
+            </div>
+            <div class="actions wrap">
+              <button class="primary" id="flow-run">⚡ Flujo completo</button>
+              <button class="primary" id="r-render">🎬 Renderizar</button>
+              <button class="ghost" id="r-validate">✔ Validar</button>
+              <button class="ghost" id="r-snapshot">📸 Snapshot</button>
+              <button class="ghost" id="r-preview">🌐 Preview navegador</button>
+              <button class="ghost" id="r-stop">⏹ Detener preview</button>
+            </div>
+            <div class="side-title">Salidas</div>
+            <ul id="renders" class="renders"></ul>
+            <video id="video" controls class="hidden"></video>
+          </div>
+
+          <div class="tab hidden" id="tab-tools">
+            <p class="muted tiny">Operan sobre el video más reciente de renders/.</p>
+            <div class="tool"><b>Exportar por plataforma</b><div class="row" id="export-btns"></div></div>
+            <div class="tool"><b>Subtítulos quemados</b> <span class="muted tiny">desde hook + guion + CTA</span><div class="row"><button class="ghost" data-ff="subs">Aplicar</button><button class="ghost" id="subs-remove">Quitar</button></div></div>
+            <div class="tool"><b>Miniatura</b><div class="row"><input id="thumb-at" type="number" step="0.1" value="1.5" class="num" /> s <button class="ghost" data-ff="thumb">Extraer JPG</button></div></div>
+            <div class="tool"><b>Música de fondo</b><div class="row"><button class="ghost" id="pick-music">Elegir audio…</button><span id="music-name" class="muted tiny"></span><label class="inline"><input type="checkbox" id="duck" checked /> ducking</label><button class="ghost" data-ff="music">Mezclar</button></div></div>
+            <div class="tool"><b>Recorte</b><div class="row"><input id="trim-start" type="number" step="0.1" value="0" class="num" /> → <input id="trim-end" type="number" step="0.1" placeholder="fin" class="num" /> s <button class="ghost" data-ff="trim">Recortar</button></div></div>
+            <div class="tool">
+              <b>Editar render</b> <span class="muted tiny">agrega imagen y/o texto sobre el video más reciente</span>
+              <div class="row"><button class="ghost" id="edit-pick-img">Elegir imagen…</button><span id="edit-img-name" class="muted tiny">sin imagen</span><button class="ghost" id="edit-clear-img">Quitar</button></div>
+              <div class="grid2">
+                <label>Movimiento<select id="edit-move"><option value="none">ninguno</option><option value="fade">aparece (fundido)</option><option value="slide">desliza desde abajo</option></select></label>
+                <label>Ancho imagen (0–1)<input id="edit-img-w" type="range" min="0.1" max="1" step="0.05" value="0.4" /><span id="edit-img-w-v" class="muted tiny">0.40</span></label>
+                <label>Posición X (0 izq · 1 der)<input id="edit-img-x" type="range" min="0" max="1" step="0.05" value="0.5" /><span id="edit-img-x-v" class="muted tiny">0.50</span></label>
+                <label>Posición Y (0 arriba · 1 abajo)<input id="edit-img-y" type="range" min="0" max="1" step="0.05" value="0.5" /><span id="edit-img-y-v" class="muted tiny">0.50</span></label>
+                <label>Imagen: inicio → duración (s)<div class="row"><input id="edit-img-start" type="number" step="0.1" value="0" class="num" /><input id="edit-img-dur" type="number" step="0.1" value="3" class="num" /></div></label>
+              </div>
+              <label>Texto<input id="edit-text" placeholder="Escribe una línea…" /></label>
+              <div class="grid2">
+                <label>Tamaño<input id="edit-text-size" type="number" value="64" class="num" /></label>
+                <label>Color<input id="edit-text-color" type="color" value="#ffffff" /></label>
+                <label>Posición Y (0–1)<input id="edit-text-y" type="range" min="0" max="1" step="0.05" value="0.8" /><span id="edit-text-y-v" class="muted tiny">0.80</span></label>
+                <label>Texto: inicio → duración (s)<div class="row"><input id="edit-text-start" type="number" step="0.1" value="0" class="num" /><input id="edit-text-dur" type="number" step="0.1" value="3" class="num" /></div></label>
+              </div>
+              <div class="row"><button class="primary" id="edit-run">✨ Aplicar edición</button><span class="muted tiny">Crea un archivo nuevo; el render original no se toca.</span></div>
+            </div>
+            <div class="tool"><b>Narración con voz</b> <span class="muted tiny">lee hook + guion + CTA con las voces de Configuración › Voz y mezcla el audio en una copia del render</span><div class="row"><button class="primary" id="narrate-run">🎙 Narrar el render</button></div></div>
+            <div class="tool"><b>Reencuadre 16:9 → formato del proyecto</b><div class="row"><button class="ghost" id="pick-reframe">Elegir video…</button></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-themes" class="view hidden">
+      <div class="row between"><h2>Temas visuales</h2><span class="muted tiny" id="theme-count"></span></div>
+      <p class="muted tiny">Colores y fuente de la plantilla del reel. Los temas personalizados (★) se guardan en <span class="mono">~/ReelForge/themes.json</span>.</p>
+      <div class="card theme-gen">
+        <h3>✨ Generar tema con Claude</h3>
+        <div class="row wrap">
+          <input id="theme-gen-text" placeholder="Ej.: otoño cálido con tonos café y naranja, serif elegante" />
+          <button class="primary" id="theme-gen" type="button">Generar</button>
+        </div>
+        <p class="muted tiny">Claude propone colores y fuente; el tema se guarda como personalizado y lo puedes editar abajo.</p>
+      </div>
+      <div id="theme-grid" class="theme-grid"></div>
+
+      <div class="card theme-builder">
+        <div class="row between wrap">
+          <h3>Crear o editar tema</h3>
+          <div class="row">
+            <label class="inline tiny">Partir de
+              <select id="theme-base"></select>
+            </label>
+            <button class="ghost small" id="theme-reset" type="button">Restablecer</button>
+          </div>
+        </div>
+        <div class="theme-builder-body">
+          <form id="theme-form" class="theme-form">
+            <label>Nombre<input name="name" id="theme-name" placeholder="Mi tema" maxlength="40" /></label>
+            <div class="theme-colors">
+              <label>Fondo<input type="color" name="ground" id="theme-ground" /></label>
+              <label>Texto<input type="color" name="ink" id="theme-ink" /></label>
+              <label>Acento<input type="color" name="accent" id="theme-accent" /></label>
+            </div>
+            <label>Fuente<select name="fontKey" id="theme-font"></select></label>
+            <div class="actions">
+              <button type="button" class="ghost" id="theme-delete" disabled>Borrar</button>
+              <button type="submit" class="primary" id="theme-save">Guardar tema</button>
+            </div>
+          </form>
+          <div class="theme-preview-wrap">
+            <div class="muted tiny">Vista previa</div>
+            <div id="theme-preview" class="theme-preview">
+              <div class="tp-hook">Deja de publicar sin esto</div>
+              <div class="tp-bar"></div>
+              <div class="tp-cta">@tucuenta</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-skills" class="view hidden">
+      <div class="row between"><h2>Skills</h2><div class="row"><input id="skills-search" placeholder="Buscar…" /><button class="ghost" id="install-all" title="Enlaza todas las skills clonadas que aún no están instaladas">⇩ Instalar todas</button><button class="primary" id="sync-skills">⇣ Clonar / actualizar repos</button></div></div>
+      <p class="muted tiny">Instalar enlaza la skill en ~/.claude/skills como /rf-&lt;nombre&gt;. Nunca se ejecutan scripts de los repos.</p>
+      <div id="skills-list"></div>
+    </section>
+
+    <section id="view-voice" class="view hidden">
+      <h1>Configuración · Voz</h1>
+      <p class="muted">Narración con voz humana a través de APIs de TTS. Puedes agregar varias; se usan en rotación y, si una falla, se prueba la siguiente. Las claves se guardan solo en tu equipo (<code>voice.json</code> en ReelForge).</p>
+      <label>Rotación<select id="voice-rotation"><option value="round">Rotar entre todas las voces</option><option value="first">Usar siempre la primera disponible</option></select></label>
+      <div id="voice-rows" class="voice-rows"></div>
+      <div class="actions wrap">
+        <button class="ghost" id="voice-add">＋ Agregar voz</button>
+        <button class="primary" id="voice-save">💾 Guardar</button>
+        <button class="ghost" id="voice-test">🔊 Probar voz</button>
+      </div>
+      <label>Texto de prueba<input id="voice-test-text" value="Hola, esta es una prueba de voz de ReelForge." /></label>
+    </section>
+    <section id="view-doctor" class="view hidden">
+      <div class="row between"><h2>Doctor</h2><button class="primary" id="run-doctor">Revisar dependencias</button></div>
+      <p class="muted">Comprueba Node, git, ffmpeg, claude, Chrome para HyperFrames, repos clonados y skills instaladas. El resultado aparece en el registro de abajo.</p>
+    </section>
+
+    <section id="console">
+      <div class="console-head row between">
+        <div class="row"><b>Registro</b><span id="task-status" class="muted tiny"></span></div>
+        <div class="row"><button class="ghost small" id="cancel" disabled>⏹ Cancelar</button><button class="ghost small" id="clear-log">Limpiar</button></div>
+      </div>
+      <pre id="log"></pre>
+    </section>
+  </main>
+  <div id="toast" class="hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

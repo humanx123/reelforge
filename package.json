@@ -1,0 +1,53 @@
+{
+  "name": "reelforge",
+  "version": "0.1.0",
+  "description": "TUI para crear y editar reels/shorts animados (9:16) con HyperFrames + skills de Claude Code",
+  "type": "module",
+  "bin": {
+    "reelforge": "bin/reelforge.mjs"
+  },
+  "main": "gui/main.mjs",
+  "scripts": {
+    "start": "node bin/reelforge.mjs",
+    "gui": "electron gui/main.mjs",
+    "test": "node --test test/",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.humanx.reelforge",
+    "productName": "ReelForge",
+    "asar": false,
+    "directories": { "output": "dist" },
+    "files": [
+      "gui/**/*",
+      "src/**/*",
+      "bin/**/*",
+      "package.json",
+      "!gui/**/*.map",
+      "!**/test/**"
+    ],
+    "win": {
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "icon": "gui/icon.ico"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "gsap": "^3.15.0",
+    "htm": "^3.1.1",
+    "hyperframes": "^0.9.7",
+    "ink": "^8.0.0",
+    "ink-select-input": "^6.2.0",
+    "ink-spinner": "^5.0.0",
+    "ink-text-input": "^6.0.0",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.0",
+    "ink-testing-library": "^4.0.0"
+  }
+}

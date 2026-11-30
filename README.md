@@ -1,0 +1,109 @@
+# ReelForge
+
+TUI de terminal para crear y editar videos animados verticales (Instagram Reels, YouTube Shorts, TikTok) al estilo de [openmotion](https://github.com/nexu-io/openmotion): la composición es HTML + GSAP, la renderiza [HyperFrames](https://hyperframes.heygen.com) a MP4, y Claude Code la genera o mejora usando un catálogo de 15 repos (openmotion + 14 repos de skills de video, 126 skills en total).
+
+## Requisitos
+
+- Node.js ≥ 20, `git`, `ffmpeg` en el PATH
+- Chrome/Chromium (HyperFrames lo usa para capturar fotogramas)
+- `claude` (Claude Code) para los modos de generación con IA
+
+Comprueba todo con `node bin/reelforge.mjs doctor`.
+
+## Instalación
+
+```bash
+cd reelforge
+npm install
+node bin/reelforge.mjs setup            # clona los 15 repos de skills en ~/.reelforge/repos
+node bin/reelforge.mjs setup --install  # …y además las enlaza en ~/.claude/skills como /rf-<nombre>
+npm link                                # opcional: comando global `reelforge`
+```
+
+`setup` sólo clona: nunca ejecuta los `install.sh`/`setup.sh` de los repos. Las skills se instalan como enlaces (junctions en Windows) con prefijo `rf-` para no pisar las tuyas.
+
+## Uso
+
+```bash
+reelforge                      # abre la TUI
+```
+
+En la TUI (flechas + Enter, Esc para volver):
+
+1. **Nuevo reel** — asistente: formato (Reels / Shorts / TikTok 9:16, feed 4:5, cuadrado 1:1), tema visual, duración, hook (propio o de la base viral de ~100 fórmulas de *viral-hooks-skill* con relleno de `[placeholders]`), guion y CTA. Crea un proyecto HyperFrames listo para renderizar.
+2. **Panel del proyecto**
+   - **Generar / editar con Claude + skills** — modos *mejorar animación* (`enhance`), *reconstruir con el pipeline* (`rebuild`), *subtítulos karaoke* (`captions`) e *instrucción libre* (`custom`). Lanza `claude -p` sobre el proyecto con las skills elegidas (`--add-dir` a cada repo) y muestra el progreso en vivo.
+   - **Pipeline de skills** — elige qué skills del catálogo usa este proyecto.
+   - **Validar** (`hyperframes lint` + `check`), **Vista previa** en navegador, **Snapshot** PNG, **Renderizar** (draft / looks / delivery · mp4 / gif / mov).
+   - **Herramientas FFmpeg** — exportar por plataforma, música de fondo (con ducking), subtítulos quemados desde el guion, reencuadre 16:9→9:16, miniatura y recorte.
+3. **Skills** — catálogo de los 15 repos, instalar/desinstalar cada skill en Claude Code.
+4. **Doctor** — verifica dependencias.
+
+### GUI de escritorio (Windows)
+
+```powershell
+npm run gui
+```
+
+Ventana nativa (Electron) con todo lo de la TUI:
+
+- **Proyectos**: lista lateral, asistente de nuevo reel con la base de hooks virales (rellena los huecos `[placeholder]`).
+- **Guía IA (chat)**: conversación con Claude que te lleva por *idea → investigación (WebSearch) → guion → skills → generar*. Hace preguntas con opciones clicables, propone el guion y lo aplica al proyecto con un clic, sugiere skills de las instaladas o del catálogo y, si aceptas, clona el repo, instala la skill y la añade al pipeline; al final lanza la generación. Claude sólo sugiere: nada se instala ni se ejecuta sin tu clic. La conversación se guarda en `chat.json` del proyecto.
+- **Vista previa en vivo**: la composición HyperFrames se carga escalada al formato (9:16, 1:1…) y se controla con play/pausa y una barra para recorrer la línea de tiempo GSAP.
+- **Contenido**: edita título, formato, tema, hook, guion y CTA; guarda datos o regenera la plantilla.
+- **IA + skills**: elige skills del catálogo como pipeline y genera con Claude (mejorar, reconstruir, subtítulos karaoke o instrucción libre).
+- **Render**: validar, snapshot, preview en navegador y render a mp4/webm/mov/gif; reproduce las salidas dentro de la app.
+- **FFmpeg**: exportar por plataforma, subtítulos quemados, miniatura, música con ducking, recorte y reencuadre.
+- **Skills / Doctor**: clonar repos, instalar/desinstalar skills y revisar dependencias. Todo comando largo se ve en el registro inferior y se puede cancelar.
+
+### CLI sin TUI
+
+```bash
+reelforge new --title "Cómo crecer" --preset shorts --hook "Deja de publicar sin esto" --script "Uno. Dos." --duration 20
+reelforge render ~/ReelForge/projects/como-crecer --quality looks
+reelforge generate ~/ReelForge/projects/como-crecer --mode rebuild --skills papercut-explainer
+reelforge skills list | install <nombre|all> | uninstall <nombre|all>
+```
+
+## Skills integradas
+
+Cualquiera de sus skills puede entrar en el *pipeline* de un proyecto; Claude lee su `SKILL.md` y la aplica sobre `index.html`.
+
+| Repo | Aporta |
+| --- | --- |
+| nexu-io/openmotion | base del flujo HTML→video y sus skills de motion |
+| 0xS4N4TG/papercut-explainer | explicadores estilo papel recortado |
+| haiderfarooq3/paper-reel | reels estilo papel |
+| Sunwood-ai-labs/hyperframes-motion-reel-skill | reels de motion en HyperFrames |
+| artemnovitckii/claude-animation-skills | principios de animación |
+| artemnovitckii/claude-editing-skills | edición |
+| nateherkai/herk-edit-kit | kit de edición |
+| kurbaitaev/ghost-editor | editor de cortes |
+| edenfunf/reelmimic | imitar la estructura de un reel de referencia |
+| rediumvex/viral-hooks-skill | base de hooks del asistente |
+| LemonFace0309/charles-skills | skills de contenido |
+| mrpaidsocial/mrpaidsocial-video-editor-agent | edición para paid social |
+| Maartenlouis/remotion-ads | anuncios con Remotion |
+| Chamanrajragu/purffle-shorts | shorts |
+| tuzhechen2005/opus-video-skills | skills de video generales |
+
+## Estructura de un proyecto
+
+```
+~/ReelForge/projects/<slug>/
+  index.html        composición raíz (data-composition-id="main", timeline GSAP pausada)
+  reelforge.json    título, hook, guion, CTA, preset, tema, pipeline de skills
+  hyperframes.json  config de HyperFrames
+  CLAUDE.md         reglas para Claude al editar
+  assets/           gsap.min.js y medios
+  compositions/     sub-composiciones
+  renders/          salidas
+```
+
+Variables: `REELFORGE_HOME` (por defecto `~/ReelForge`), `REELFORGE_REPOS` (`~/.reelforge/repos`), `REELFORGE_SKILLS_DIR` (`~/.claude/skills`).
+
+## Tests
+
+```bash
+npm test
+```
