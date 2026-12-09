@@ -1,6 +1,6 @@
 {
   "name": "reelforge",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "TUI para crear y editar reels/shorts animados (9:16) con HyperFrames + skills de Claude Code",
   "type": "module",
   "bin": {
@@ -17,7 +17,9 @@
     "appId": "com.humanx.reelforge",
     "productName": "ReelForge",
     "asar": false,
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "gui/**/*",
       "src/**/*",
@@ -27,7 +29,14 @@
       "!**/test/**"
     ],
     "win": {
-      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "gui/icon.ico"
     }
   },
@@ -43,6 +52,7 @@
     "ink-select-input": "^6.2.0",
     "ink-spinner": "^5.0.0",
     "ink-text-input": "^6.0.0",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1"
   },
   "devDependencies": {

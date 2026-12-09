@@ -300,6 +300,24 @@
           <button class="ghost" id="fl-dash">🌐 Abrir panel (claves de proveedores)</button>
         </div>
       </div>
+      <div id="phone-card" class="card fl-card phone-card">
+        <div class="row between"><div><b>📱 Conectar celular (ReelForge Móvil)</b><div id="phone-status" class="tiny muted">Apagado.</div></div></div>
+        <p class="muted tiny">Abre un relevo en tu Wi-Fi (puerto 31416) para que la app de Android use el FreeLLMAPI de esta PC. En el celular: Ajustes › Conectar con mi PC › escanea el QR o escribe el código. El código sirve una sola vez y vence en 10 minutos; el relevo solo deja pasar /v1 con la clave de FreeLLMAPI. Si Windows pregunta, permite el acceso en <b>redes privadas</b>.</p>
+        <div class="row">
+          <button class="primary" id="phone-pair">📱 Conectar celular</button>
+          <button class="ghost" id="phone-stop">⏹ Apagar relevo</button>
+        </div>
+        <div id="phone-box" class="phone-box hidden">
+          <img id="phone-qr" alt="Código QR para emparejar" />
+          <div>
+            <div class="tiny muted">Código de emparejamiento</div>
+            <div id="phone-code" class="phone-code">······</div>
+            <div class="tiny muted">Dirección del servidor</div>
+            <div id="phone-addr" class="phone-addr"></div>
+            <div id="phone-until" class="tiny muted"></div>
+          </div>
+        </div>
+      </div>
       <label>Motor<select id="llm-provider"></select></label>
       <label>Dirección del servidor (URL base)<input id="llm-url" placeholder="http://IP_DEL_SERVIDOR:3001/v1" /></label>
       <label>Clave de la API<input id="llm-key" type="password" placeholder="freellmapi-… (vacío = conservar la guardada)" /></label>

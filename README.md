@@ -87,6 +87,11 @@ reelforge generate ~/ReelForge/projects/como-crecer --mode rebuild --skills pape
 reelforge skills list | install <nombre|all> | uninstall <nombre|all>
 ```
 
+## Conectar el celular (ReelForge Móvil)
+1. En la pestaña de FreeLLMAPI toca **📱 Conectar celular**. Se enciende un relevo en tu Wi-Fi (puerto 31416) y aparece un QR con un código de 6 dígitos.
+2. En la app [ReelForge Móvil](https://github.com/humanx123/reelforge-mobile) ve a **Ajustes › Conectar con mi PC** y escanea el QR, busca la PC por Wi-Fi o escribe la dirección y el código.
+3. El celular recibe solo la dirección y la clave. El código sirve una vez y vence en 10 minutos; el relevo sólo deja pasar `/v1` con la clave de FreeLLMAPI.
+
 ## Skills integradas
 
 Cualquiera de sus skills puede entrar en el *pipeline* de un proyecto; Claude lee su `SKILL.md` y la aplica sobre `index.html`.

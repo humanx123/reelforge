@@ -23,6 +23,8 @@ const { hfArgs } = await import('../src/render.mjs');
 const { MODES, generate, generateViaApi, generateScenes, missingPhrases, screenPhrases } = await import('../src/generate.mjs');
 const LLM = await import('../src/llm.mjs');
 const FL = await import('../src/freellm.mjs');
+const PL = await import('../src/phonelink.mjs');
+const QR = (await import('qrcode')).default;
 const S = await import('../src/skills.mjs');
 const ff = await import('../src/ffmpeg.mjs');
 const VC = await import('../src/voice.mjs');
@@ -1219,6 +1221,10 @@ const handlers = {
     try { const port = await FL.start(log); await FL.link(port); log('✔ FreeLLMAPI encendido y vinculado.'); return 0; } catch (e) { log(`✖ ${e.message}`); return 1; }
   }),
   'fl:dashboard': () => shell.openExternal(`http://127.0.0.1:${FL.flPort()}`),
+  // ReelForge Móvil: relay on the Wi-Fi + one-time pairing code (and a QR with the same data).
+  'phone:status': () => PL.relayStatus(),
+  'phone:pair': async () => { const st = await PL.pairPhone(); return { ...st, qr: await QR.toDataURL(st.qrText, { margin: 1, width: 260, color: { dark: '#0b0709', light: '#ffffff' } }) }; },
+  'phone:stop': () => PL.stopRelay(),
   // Claude Code uses the login of the `claude` CLI on this PC; this reports whether that login exists.
   'llm:claude': async () => {
     const bin = await which('claude');
@@ -1451,6 +1457,7 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString(), { headers: req.headers });
   });
   createWindow();
+  PL.resume();
 });
 
 app.on('window-all-closed', () => {

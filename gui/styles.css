@@ -233,3 +233,9 @@ label input, label select, label textarea { color: var(--text); font-size: 14px;
 .fl-card { margin-bottom: 14px; border-left: 3px solid #f5b83d; }
 .fl-card .row { gap: 8px; flex-wrap: wrap; }
 .power-card { margin: 14px 0; padding: 14px; border: 1px solid var(--line, #333); border-radius: 12px; } .power-card h3 { margin: 0; }
+
+.phone-card { border-left-color: #ff6a33; }
+.phone-box { display: flex; gap: 18px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+.phone-box img { width: 170px; height: 170px; border-radius: 10px; background: #fff; padding: 6px; }
+.phone-code { font: 700 34px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 6px; color: #ff6a33; margin: 2px 0 10px; }
+.phone-addr { font: 14px ui-monospace, Consolas, monospace; margin-bottom: 6px; }

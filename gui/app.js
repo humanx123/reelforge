@@ -1660,6 +1660,37 @@ const flTask = async (ch) => {
 $('#fl-setup').onclick = () => flTask('fl:setup');
 $('#fl-start').onclick = () => flTask('fl:start');
 $('#fl-dash').onclick = () => call('fl:dashboard');
+function renderPhone(st) {
+  const addr = (st.addresses || []).map((a) => `http://${a.address}:${st.port}/v1`);
+  $('#phone-status').textContent = st.running
+    ? `🟢 Relevo encendido · ${addr[0] || 'sin Wi-Fi detectada'}${st.paired ? ' · celular emparejado ✔' : ''}`
+    : '⚪ Apagado (los celulares emparejados no podrán usar esta PC).';
+  $('#phone-stop').disabled = !st.running;
+  $('#phone-addr').textContent = addr.join('  ·  ') || 'No se detectó una red Wi-Fi o Ethernet.';
+}
+let phoneTimer = null;
+$('#phone-pair').onclick = async () => {
+  $('#phone-status').textContent = 'Abriendo el relevo…';
+  try {
+    const st = await call('phone:pair');
+    renderPhone(st);
+    $('#phone-qr').src = st.qr;
+    $('#phone-code').textContent = st.code.replace(/(\d{3})(\d{3})/, '$1 $2');
+    $('#phone-box').classList.remove('hidden');
+    clearInterval(phoneTimer);
+    phoneTimer = setInterval(async () => {
+      const s = await call('phone:status').catch(() => null);
+      if (!s) return;
+      renderPhone(s);
+      const left = Math.max(0, Math.round((st.until - Date.now()) / 1000));
+      if (s.paired && s.paired > Date.now() - 15000 && !s.code) { $('#phone-box').classList.add('hidden'); $('#phone-status').textContent = '✔ Celular emparejado. Ya puede crear reels con el FreeLLMAPI de esta PC.'; clearInterval(phoneTimer); return; }
+      $('#phone-until').textContent = s.code ? `Vence en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Código vencido o usado. Toca «📱 Conectar celular» para otro.';
+      if (!s.code) { $('#phone-code').textContent = '······'; clearInterval(phoneTimer); }
+    }, 2000);
+  } catch (e) { $('#phone-status').textContent = `✖ ${e.message}`; }
+};
+$('#phone-stop').onclick = async () => { clearInterval(phoneTimer); $('#phone-box').classList.add('hidden'); renderPhone(await call('phone:stop')); };
+call('phone:status').then(renderPhone).catch(() => {});
 $('#llm-test').onclick = async () => {
   $('#llm-note').textContent = 'Probando…';
   const r = await call('llm:test');
