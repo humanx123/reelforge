@@ -55,6 +55,13 @@ Ventana nativa (Electron) con todo lo de la TUI:
 - **Render**: validar, snapshot, preview en navegador y render a mp4/webm/mov/gif; reproduce las salidas dentro de la app.
 - **FFmpeg**: exportar por plataforma, subtítulos quemados, miniatura, música con ducking, recorte y reencuadre.
 - **Skills / Doctor**: clonar repos, instalar/desinstalar skills y revisar dependencias. Todo comando largo se ve en el registro inferior y se puede cancelar.
+- **🤖 Bot de Shorts**: crea, revisa y publica Shorts en YouTube (y Reels si conectas Meta). Incluye:
+  - **Guía IA**: propone un plan de reels con fecha y hora a partir de las estadísticas del canal.
+  - **Cola por picos de audiencia**: cada video sale cuando el anterior ya pasó su pico.
+  - **Publicación programada**.
+  - **Botón ⏻ Activar / ⏸ Pausar bot**: con la app abierta, el bot trabaja y publica solo. Windows no suspende la app, y un vigilante revisa cada 2 min que el ciclo siga vivo, cancela tareas colgadas y devuelve a su lugar las subidas que quedaron a medias.
+- **🎙 Voz**: ElevenLabs (rotación entre varias claves), Edge TTS o Kokoro local. Con `eleven_v3` cada frase lleva su emoción (curiosidad, asombro, seriedad, calidez), y la animación se sincroniza con la voz palabra por palabra.
+- **🔗 Redes**: conexión con YouTube y Meta. Los tokens se guardan cifrados con tu cuenta de Windows (DPAPI) en tu carpeta de usuario, nunca en el proyecto ni en el repo.
 
 ### CLI sin TUI
 

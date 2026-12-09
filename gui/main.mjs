@@ -1,6 +1,6 @@
-import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, Menu } from 'electron';
-import { existsSync, statSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, Menu, safeStorage, powerSaveBlocker } from 'electron';
+import { existsSync, statSync, writeFileSync, copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, dirname, resolve, sep, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -16,20 +16,23 @@ if (!process.env.REELFORGE_REPOS && !existsSync(join(homedir(), '.reelforge', 'r
 }
 
 // src/ reads env at import time, so it has to load after the overrides above.
-const { PROJECTS_DIR, PRESETS, REPOS_DIR, loadCatalog } = await import('../src/config.mjs');
+const { PROJECTS_DIR, PRESETS, REPOS_DIR, CLAUDE_SKILLS_DIR, loadCatalog } = await import('../src/config.mjs');
 const P = await import('../src/project.mjs');
 const { HOOKS_FILE, loadHooks, placeholders, fillHook } = await import('../src/hooks.mjs');
 const { hfArgs } = await import('../src/render.mjs');
-const { MODES, generate } = await import('../src/generate.mjs');
+const { MODES, generate, generateViaApi, missingPhrases, screenPhrases } = await import('../src/generate.mjs');
+const LLM = await import('../src/llm.mjs');
 const S = await import('../src/skills.mjs');
 const ff = await import('../src/ffmpeg.mjs');
 const VC = await import('../src/voice.mjs');
+const SND = await import('../src/soundtrack.mjs');
 const { runStreaming, which } = await import('../src/run.mjs');
 const C = await import('../src/chat.mjs');
+const PUB = await import('../src/publish.mjs');
+const BOT = await import('../src/bot.mjs');
 const { runDoctor } = await import('../src/doctor.mjs');
 const { HF_BIN } = await import('../src/config.mjs');
 const ST = await import('../src/styles.mjs');
-const AI = await import('../src/ai.mjs');
 
 const themePrompt = (text) => `Diseña un tema de color y tipografía para un reel vertical (9:16) de redes sociales.
 Pedido del usuario: "${text}"
@@ -46,6 +49,50 @@ Idioma: ${meta.lang || 'es'}
 Tema o intención del usuario: ${instructions || meta.title}
 Reglas: el hook va en los primeros 3 segundos y engancha con una frase corta; el guion son 3 a 5 frases cortas, una idea por frase, que se puedan decir en ${meta.duration || 30} s; el CTA es una frase breve.
 Responde SOLO con un objeto JSON: {"hook": "<hook>", "script": "<guion en frases separadas por punto>", "cta": "<cta>"}`;
+
+// Last turns of the project's guided chat, so the AI buttons know what was already decided there.
+function chatContext(dir, limit = 10) {
+  const msgs = C.loadChat(dir).messages.filter((m) => m.text).slice(-limit);
+  if (!msgs.length) return '(sin conversación)';
+  return msgs.map((m) => `${m.role === 'user' ? 'Usuario' : 'Guía'}: ${m.text.replace(/\s+/g, ' ').slice(0, 600)}`).join('\n');
+}
+
+// Writes hook, script and CTA from the project and its chat. The voice reads exactly this text.
+const writeCopyPrompt = (meta, idea, chat) => `Eres guionista de reels verticales en español. Escribe el texto de este reel.
+Título: ${meta.title || '-'}
+Idea o petición del usuario: ${idea || '(usa el título y la conversación)'}
+Duración: ${meta.duration || 30} s · Usuario: ${meta.handle || '-'}
+Texto actual (mejóralo si existe, no lo ignores): hook "${meta.hook || ''}" · guion "${meta.script || ''}" · CTA "${meta.cta || ''}"
+Conversación del proyecto (lo ya decidido manda):
+${chat}
+
+Reglas:
+- Este mismo texto aparece en pantalla y lo lee la voz en off, palabra por palabra: escribe frases que suenen naturales dichas en voz alta.
+- Hook: una frase corta que pare el scroll (se dice en 2–3 s).
+- Guion: de 3 a 6 frases cortas, una idea por frase, una frase por línea. Sin emojis, sin hashtags, sin acotaciones ni indicaciones entre paréntesis.
+- Longitud total (hook + guion + CTA): unas ${Math.round((meta.duration || 30) * 2.5)} palabras, para que la voz quepa en ${meta.duration || 30} s.
+- CTA: una frase breve.
+- No inventes cifras: si no estás seguro de un dato, dilo sin número.
+Responde SOLO con un objeto JSON: {"hook": "…", "script": "frase 1\\nfrase 2\\nfrase 3", "cta": "…"}`;
+
+// Picks the skills from the catalog that fit this reel.
+const skillsPrompt = (meta, repos, chat) => `Eres director de un estudio de reels verticales animados (HTML + GSAP, render con HyperFrames).
+Elige las skills del catálogo que mejor encajan con este reel: normalmente de 2 a 5 que se complementen
+(una de estilo o motion, una de hook o ritmo, una de subtítulos o texto si hace falta). No elijas dos que hagan lo mismo.
+Título: ${meta.title || '-'}
+Hook: ${meta.hook || '-'}
+Guion: ${meta.script || '-'}
+CTA: ${meta.cta || '-'}
+Estilo de animación: ${meta.style || '-'} · Tema: ${meta.theme || '-'} · Duración: ${meta.duration || 30} s
+Pipeline actual: ${(meta.pipeline || []).join(', ') || '(vacío)'}
+Conversación del proyecto:
+${chat}
+
+Catálogo (id · nombre [categoría]):
+${repos.flatMap((r) => r.skills.map((s) => `- ${s.id} · ${s.labelEs || s.name}${s.category ? ` [${s.category}]` : ''}`)).join('\n')}
+
+Responde SOLO con un objeto JSON, usando ids exactos del catálogo:
+{"skills": [{"id": "<id>", "why": "por qué encaja, en una frase"}], "reason": "la idea general, en una frase"}`;
 
 const suggestPrompt = (meta) => `Elige el estilo de animación y los elementos visuales para este reel vertical.
 Título: ${meta.title}
@@ -79,6 +126,7 @@ function resolveRf(url) {
 
 let win;
 const tasks = new Map();
+const taskInfo = new Map(); // id → { label, since }: lets the bot watchdog see a hung task
 let nextTask = 1;
 const send = (ch, payload) => win && !win.isDestroyed() && win.webContents.send(ch, payload);
 const catalog = () => S.allSkills(loadCatalog());
@@ -89,6 +137,7 @@ function startTask(label, fn) {
   const id = nextTask++;
   const ctl = new AbortController();
   tasks.set(id, ctl);
+  taskInfo.set(id, { label, since: Date.now() });
   const log = (line) => send('task:line', { id, line });
   send('task:start', { id, label });
   (async () => {
@@ -98,7 +147,7 @@ function startTask(label, fn) {
     } catch (e) {
       log(ctl.signal.aborted ? '⚠ cancelado' : `✖ ${e.message}`);
     }
-    tasks.delete(id);
+    tasks.delete(id); taskInfo.delete(id);
     const status = ctl.signal.aborted ? 'cancelled' : code === 0 ? 'ok' : 'error';
     send('task:end', { id, label, code, status });
   })();
@@ -110,8 +159,81 @@ const hf = (cmd, dir, opts, log, signal) => node(hfArgs(cmd, dir, opts), dir, lo
 const ffmpegRun = (args, log, signal) =>
   runStreaming('ffmpeg', ['-hide_banner', '-loglevel', 'warning', '-stats', ...args], { onLine: log, signal });
 
+// Mixes the voice-over of Contenido onto a video. Text and voice chosen there win; otherwise hook + guion + CTA is read.
+async function narrateVideo(dir, src, meta, log, signal) {
+  const vo = meta.voiceOver || {};
+  const text = (vo.text || '').trim() || VC.narrationText(meta);
+  if (!text) { log('✖ El reel no tiene guion, hook ni CTA que narrar.'); return 1; }
+  const pick = vo.provider ? { provider: vo.provider, voice: vo.voice } : null;
+  const stamp = Date.now();
+  // A narration recorded before the animation (with its timings) is reused as is: the animation was timed to it.
+  const ready = vo.audio && vo.audioText === text && existsSync(join(dir, 'renders', vo.audio)) ? join(dir, 'renders', vo.audio) : null;
+  const audio = ready || join(dir, 'renders', `narration-${stamp}.mp3`);
+  if (ready) log(`🎙 Usando la voz ya grabada (${vo.audioProvider || 'voz'}), con la que se sincronizó la animación.`);
+  else {
+    const code = await VC.synthesize(text, audio, { log, pick, strict: !!vo.strict }).then(() => 0, (e) => { log(`✖ ${e.message}`); return 1; });
+    if (code !== 0) return code;
+  }
+  const dest = join(dir, 'renders', `${basename(src).replace(/.[^.]+$/, '')}-voz-${stamp}.mp4`);
+  const info = await probeVideo(src).catch((e) => { log(`✖ ${e.message}`); return null; });
+  if (!info) return 1;
+  const spoken = await audioSeconds(audio);
+  if (spoken > info.duration + 0.2) log(`⚠ La voz dura ${spoken.toFixed(1)} s y el video ${info.duration.toFixed(1)} s: el final de la voz queda cortado. Acorta el texto o alarga el reel.`);
+  // Original music and sound effects, placed on the voice's phrase times (the scene changes of the animation).
+  let soundtrack = null;
+  if (meta.soundtrack !== false) {
+    try {
+      const timings = ready && Array.isArray(vo.timings) ? vo.timings : [];
+      const mood = SND.moodFor([meta.title, meta.hook, text].join(' '));
+      soundtrack = SND.buildSoundtrack(join(dir, 'renders', `soundtrack-${stamp}.wav`), { seconds: info.duration, timings, seed: meta.slug || meta.title, mood });
+      log(`🎵 Música original (${mood}) y ${SND.cuePlan(timings, info.duration).length} efectos de sonido sobre los cambios de escena.`);
+    } catch (e) { log(`⚠ No se pudo hacer la música: ${e.message}`); }
+  }
+  log(info.hasAudio ? '→ mezclando la voz con la música y los efectos del video' : '→ mezclando la voz con la música y los efectos');
+  const mix = await ffmpegRun(ff.narrateArgs(src, audio, dest, { ...info, soundtrack }), log, signal);
+  if (soundtrack) rmSync(soundtrack, { force: true });
+  if (mix === 0) log(`→ ${dest}`);
+  return mix;
+}
+
 const latestVideo = (dir) =>
   P.listRenders(dir).filter((f) => /\.(mp4|mov|webm)$/i.test(f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+
+// ── publishing ──
+// Skills whose SKILL.md guides the post texts. Only their text is read; nothing from the repos runs.
+const POST_SKILLS = ['viral-hooks', 'papercut-hook', 'papercut-strategy', 'hook-variations', 'trial-reels'];
+const postSkills = () => catalog().filter((s) => POST_SKILLS.includes(s.name) && existsSync(join(S.skillDir(s), 'SKILL.md')));
+const OWN_POST_SKILL = join(APP_ROOT, 'src', 'skills-propias', 'publicar-redes', 'SKILL.md');
+const publishing = new Set(); // projects with a publication running
+
+// The renderer sends names, never free paths: only a video of this project's renders/ can be uploaded.
+function publishSource(dir, name) {
+  const root = resolve(dir);
+  if (!root.startsWith(resolve(PROJECTS_DIR) + sep)) throw new Error('Proyecto fuera de la carpeta de ReelForge.');
+  const file = P.listRenders(root).find((f) => basename(f) === name && /\.(mp4|mov|webm)$/i.test(f));
+  if (!file) throw new Error('Ese video ya no está en renders/. Elige otro.');
+  return file;
+}
+async function audioSeconds(file) {
+  const out = [];
+  await runStreaming('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { onLine: (l) => out.push(l) }).catch(() => {});
+  return Number(out[0]) || 0;
+}
+async function probeVideo(file) {
+  const out = [];
+  const code = await runStreaming('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file], { onLine: (l) => out.push(l) })
+    .catch(() => { throw new Error('No encuentro ffprobe (viene con FFmpeg). Instálalo y vuelve a intentarlo.'); });
+  if (code !== 0) throw new Error('No se pudo leer el video: ' + out.join(' ').slice(0, 160));
+  const j = JSON.parse(out.join('\n'));
+  const v = j.streams.find((s) => s.codec_type === 'video');
+  const a = j.streams.find((s) => s.codec_type === 'audio');
+  if (!v) throw new Error('El archivo no tiene imagen.');
+  return {
+    width: v.width, height: v.height, duration: Number(j.format.duration) || 0, hasAudio: !!a,
+    videoOk: v.codec_name === 'h264' && v.pix_fmt === 'yuv420p',
+    audioOk: !a || (a.codec_name === 'aac' && a.sample_rate === '48000' && a.channels === 2),
+  };
+}
 
 function projectInfo(dir) {
   const meta = P.readProject(dir);
@@ -119,6 +241,688 @@ function projectInfo(dir) {
     .map((f) => ({ path: f, name: basename(f), size: statSync(f).size, mtime: statSync(f).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime);
   return { dir, slug: basename(dir), meta, renders, latestVideo: latestVideo(dir) || null };
+}
+
+// Records the narration of the reel's phrases before the animation is made, and keeps the second where each phrase
+// starts and ends. The composition is then timed to the voice instead of the voice being laid over a guess.
+async function recordVoice(dir, log, { pick = null, strict = false } = {}) {
+  const meta = P.readProject(dir);
+  mkdirSync(join(dir, 'renders'), { recursive: true });
+  const name = `narration-${Date.now()}.mp3`;
+  const r = await VC.synthesizeTimed(screenPhrases(meta), join(dir, 'renders', name), { log, pick, strict, lang: meta.lang || 'es' });
+  if (r.seconds > 57) log(`⚠ La voz dura ${r.seconds} s: pasa del límite de un Short. Acorta el guion.`);
+  const duration = Math.min(60, Math.max(10, Math.ceil(r.seconds + 2.5)));
+  P.writeProject(dir, { ...P.readProject(dir), duration, voiceOver: { ...(meta.voiceOver || {}), enabled: true, text: r.text, audioText: r.text, audio: name,
+    audioProvider: r.provider, timings: r.timings, seconds: r.seconds, strict, provider: r.provider, voice: r.voice } });
+  log(`🎙 Voz grabada con ${VC.PROVIDERS[r.provider].label}: ${r.seconds} s, ${r.timings.length} frases con su tiempo. El reel dura ${duration} s.`);
+  return r;
+}
+// The timings of the recorded voice, as orders for the animation.
+function timingBrief(meta) {
+  const vo = meta.voiceOver || {};
+  const t = vo.timings;
+  if (!Array.isArray(t) || !t.length || !vo.audioText || vo.audioText !== String(vo.text || '').trim()) return '';
+  const f = (x) => Number(x).toFixed(2);
+  return `\n\nSINCRONÍA CON LA VOZ (obligatoria): la narración ya está grabada, dura ${vo.seconds} s y empieza en el segundo 0; la composición dura ${meta.duration} s. Cada frase entra en pantalla (su data-start y su animación de entrada en la timeline) en el segundo exacto en que la voz empieza a decirla y sigue visible al menos hasta que la voz la termina; ninguna frase aparece antes de su tiempo ni se queda la pantalla sin la frase que se está diciendo. La metáfora visual de cada frase se anima dentro de su intervalo:\n${t.map((x, i) => `${i + 1}. ${f(x.start)}–${f(x.end)} s · ${x.text}`).join('\n')}\nDespués de la última frase quedan ${Math.max(0, meta.duration - vo.seconds).toFixed(1)} s de cierre sin voz.`;
+}
+
+// ── steps shared by the buttons and the bot ──
+// Writes the copy if the project has none, then builds the animation with Claude or the configured AI server.
+async function generateProject(dir, { mode = 'enhance', instructions = '', creativity = 'equilibrado' } = {}, log, signal) {
+  const meta = P.readProject(dir);
+  const byId = Object.fromEntries(catalog().map((s) => [s.id, s]));
+  const skills = (meta.pipeline || []).map((id) => byId[id]).filter(Boolean);
+  // A project that already has its hook and script keeps them, so the animation uses the approved text.
+  const keep = !!(String(meta.hook || '').trim() && String(meta.script || '').trim());
+  log(keep ? '✍ Usando el hook y el guion ya guardados en el proyecto.' : '✍ Escribiendo hook, guion y CTA…');
+  // Some free models answer with JSON under other keys; ask again once before giving up.
+  let copy = {};
+  if (!keep) {
+    for (let i = 0; i < 2; i++) {
+      copy = await LLM.askJson(copyPrompt(meta, instructions), { signal });
+      if (String(copy.hook || '').trim() || String(copy.script || '').trim()) break;
+      log(`⚠ La respuesta no traía hook ni guion (claves: ${Object.keys(copy).join(', ') || 'ninguna'}). Reintentando…`);
+    }
+  }
+  const hook = keep ? String(meta.hook).trim() : String(copy.hook || '').trim();
+  const script = keep ? String(meta.script).trim() : String(copy.script || '').trim();
+  const cta = keep ? String(meta.cta || '').trim() : String(copy.cta || '').trim();
+  if (!hook && !script) throw new Error('La IA no devolvió hook ni guion.');
+  const next = { ...P.readProject(dir), hook: hook || meta.hook, script: script || meta.script, cta: cta || meta.cta };
+  // The voice-over reads exactly the text the animation shows, so it follows the new copy.
+  const fresh = { ...next, voiceOver: { ...(next.voiceOver || {}), text: keep && next.voiceOver?.audioText ? next.voiceOver.audioText : VC.narrationText(next) } };
+  P.writeProject(dir, fresh);
+  log(`✔ hook: ${fresh.hook}`);
+  const opts = { mode, instructions: ST.styleBrief(fresh) + ST.creativityBrief(creativity) + instructions + timingBrief(fresh), signal };
+  if (LLM.loadLlmConfig().provider === 'openai') return generateViaApi(dir, fresh, opts, log);
+  return generate(dir, fresh, skills, opts, log);
+}
+
+// Renders and, when "Incluir voz" is on, adds the voice: the narrated copy is the final output.
+async function renderProject(dir, { quality = 'draft', format = 'mp4' } = {}, log, signal) {
+  const meta = P.readProject(dir);
+  const done = (code) => ({ code, video: code === 0 ? latestVideo(dir) || null : null });
+  // A placeholder account name ("@tucuenta") never goes out in a video.
+  const index = join(dir, 'index.html');
+  if (existsSync(index)) {
+    const html = readFileSync(index, 'utf8');
+    const clean = P.ensureHandle(html, meta.handle, meta.duration || 30);
+    if (clean !== html) { writeFileSync(index, clean); log(meta.handle ? `🏷 Cuenta ${meta.handle} en el cierre del video.` : '🧹 Quitado un nombre de cuenta de relleno (@tucuenta).'); }
+  }
+  const code = await hf('render', dir, { name: meta.slug, quality, format, fps: PRESETS[meta.preset]?.fps }, log, signal);
+  if (code !== 0 || meta.voiceOver?.enabled === false) return done(code);
+  if (format === 'gif') { log('⚠ Con GIF no se puede añadir voz: el render queda sin voz.'); return done(0); }
+  if (ff.hasOwnVoice(readFileSync(join(dir, 'index.html'), 'utf8'))) {
+    log('🎙 La composición ya lleva su propia voz: no se añade otra encima.');
+    return done(0);
+  }
+  if (!VC.usableProviders().length) {
+    log('⚠ No hay voz configurada en 🎙 Voz: el render queda sin voz.');
+    return done(0);
+  }
+  const src = latestVideo(dir);
+  if (!src) return done(code);
+  log('🎙 Añadiendo la voz de Contenido al render final…');
+  return done(await narrateVideo(dir, src, meta, log, signal));
+}
+
+// Adapts the video if a network needs it (temporary copy) and uploads it. Returns the results, or null.
+async function publishVideo(dir, source, nets, posts, opts, log, signal) {
+  let tmp = null;
+  try {
+    const info = await probeVideo(source);
+    const problems = PUB.videoProblems(info, nets);
+    if (problems.length) { problems.forEach((p) => log(`✖ ${p}`)); return null; }
+    let file = source;
+    if (!info.videoOk || !info.audioOk || !/\.mp4$/i.test(source)) {
+      log('Adaptando el video a lo que piden las redes (copia temporal)…');
+      tmp = join(tmpdir(), `reelforge-${Date.now()}.mp4`);
+      const code = await ffmpegRun(ff.publishArgs(source, tmp, { copyVideo: info.videoOk, hasAudio: info.hasAudio }), log, signal);
+      if (code !== 0) return null;
+      file = tmp;
+    }
+    return await PUB.publishAll({ dir, source, file, networks: nets, posts, opts, log, signal });
+  } finally {
+    if (tmp) rmSync(tmp, { force: true });
+  }
+}
+
+// ── the bot: idea → reel → quality check → posts → (approval) → upload ──
+let botTask = null; // id of the running bot task
+const botSend = () => send('bot:changed', { runs: BOT.listRuns(), busy: botTask != null, queue: BOT.loadSettings().queue, guide: BOT.loadGuide(), watch: watchState() });
+
+// One ffmpeg pass that measures loudness, silences, black frames and frozen image.
+async function measureVideo(file, info, signal) {
+  const lines = [];
+  const vf = 'blackdetect=d=0.5:pix_th=0.10,freezedetect=n=0.003:d=3';
+  const args = ['-hide_banner', '-nostats', '-i', file, '-vf', vf];
+  if (info.hasAudio) args.push('-af', 'silencedetect=n=-45dB:d=2.5,ebur128=peak=true');
+  args.push('-f', 'null', '-');
+  await runStreaming('ffmpeg', args, { onLine: (l) => lines.push(l), signal }).catch(() => 1);
+  return BOT.parseMeasures(lines);
+}
+async function lintErrors(dir, signal) {
+  const lines = [];
+  await hf('lint', dir, {}, (l) => lines.push(l), signal).catch(() => 1);
+  return lines.filter((l) => l.includes('✗')).length;
+}
+
+async function analyzeVideo(dir, video, log, signal) {
+  const meta = P.readProject(dir);
+  const info = await probeVideo(video);
+  log('🔎 Midiendo volumen, silencios, negros y congelados…');
+  const measures = await measureVideo(video, info, signal);
+  const html = readFileSync(join(dir, 'index.html'), 'utf8');
+  const missing = missingPhrases(html, meta);
+  const lint = await lintErrors(dir, signal);
+  let review = null;
+  try {
+    log('🧠 La IA revisa hook, retención y claridad…');
+    review = await LLM.askJson(BOT.reviewPrompt(meta, BOT.factsText(info, measures)), { signal });
+  } catch (e) { log(`⚠ Sin revisión de la IA: ${e.message.slice(0, 160)}`); }
+  const result = BOT.scoreVideo({ info, measures, lintErrors: lint, missing, review, maxSeconds: PRESETS[meta.preset]?.maxSeconds || 60, wantsAudio: meta.voiceOver?.enabled !== false });
+  for (const c of result.checks) log(`${c.ok ? '✔' : c.critical ? '✖' : '⚠'} ${c.label}${c.detail ? ` · ${c.detail}` : ''}`);
+  log(`📊 Puntuación: ${result.score}/100`);
+  return { ...result, review, info };
+}
+
+// Base look of the bot's reels: copied from the template project when there is one.
+function botBase(settings) {
+  const t = settings.template && P.listProjects(PROJECTS_DIR).find((p) => basename(p.dir) === settings.template)?.meta;
+  const pick = (k) => (t && t[k] != null ? { [k]: t[k] } : {});
+  return { ...pick('theme'), ...pick('style'), ...pick('elements'), ...pick('handle'), ...(settings.handle && { handle: settings.handle }), ...pick('pipeline'), ...pick('endImage'),
+    voiceOver: { ...(t?.voiceOver || {}), enabled: true, text: '' } };
+}
+
+async function botPipeline(run, settings, log, signal) {
+  const step = (s, extra = {}) => { run = BOT.saveRun({ ...run, step: s, ...extra }); botSend(); log(`── ${s} ──`); };
+  try {
+    // 1 · idea
+    step('idea');
+    const runs = BOT.listRuns();
+    const recent = runs.filter((r) => r.title && r.id !== run.id).slice(0, 25).map((r) => r.title);
+    const base = botBase(settings);
+    const idea = await LLM.askJson(BOT.ideaPrompt(settings, { topic: run.topic, source: run.source, recent, learned: BOT.insights(runs), handle: base.handle, extra: run.brief || '' }), { signal });
+    const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const lines = (Array.isArray(idea.script) ? idea.script : String(idea.script || '').split(/\n+/)).map(clean).filter(Boolean);
+    if (!clean(idea.hook) || !lines.length) throw new Error('La IA no devolvió hook y guion para la idea.');
+    log(`💡 ${clean(idea.title)} — ${clean(idea.why)}`);
+    const { dir } = P.createProject({
+      ...base, title: clean(idea.title) || run.topic || 'Short del bot', hook: clean(idea.hook), script: lines.join('\n'), cta: clean(idea.cta),
+      duration: settings.duration, preset: 'shorts', ...(run.reference && { reference: run.reference }),
+    }, { root: PROJECTS_DIR });
+    const meta0 = P.readProject(dir);
+    P.writeProject(dir, { ...meta0, voiceOver: { ...meta0.voiceOver, text: VC.narrationText(meta0) } });
+    step('animación', { dir, title: meta0.title, hook: meta0.hook, why: clean(idea.why) });
+    try { await handlers['project:suggest'](dir); } catch (e) { log(`⚠ Estilo por defecto: ${e.message.slice(0, 120)}`); }
+    // The voice goes first, so the animation is built on its real timings. With "Solo ElevenLabs" on, no other voice is used.
+    step('voz');
+    const vp = VC.preferredVoice();
+    await recordVoice(dir, log, { pick: vp, strict: !!vp && settings.voiceStrict !== false });
+
+    // 2 · build, render and check; a low score gets one more build with the problems found
+    let mode = 'rebuild', fix = '', analysis = null, video = null;
+    const refLine = run.reference ? `\nAl final muestra la referencia en pantalla, pequeña y legible: ${run.reference}` : '';
+    for (let attempt = 0; attempt <= settings.retries; attempt++) {
+      if (attempt) log(`🔁 Intento ${attempt + 1}: la puntuación quedó baja, se corrige la animación.`);
+      const g = await generateProject(dir, { mode, instructions: `Es un YouTube Short: el hook debe verse en el primer segundo.${refLine}${run.styleRules ? `\nReglas de estilo del canal: ${run.styleRules}` : ''}\n${fix}`, creativity: 'atrevido' }, log, signal);
+      if (g !== 0) log('⚠ La generación terminó con avisos; se renderiza igual y el control de calidad decide.');
+      step('render');
+      const r = await renderProject(dir, { quality: 'standard' }, log, signal);
+      if (r.code !== 0 || !r.video) throw new Error('El render falló.');
+      video = r.video;
+      step('análisis', { status: 'analyzing', video: basename(video) });
+      analysis = await analyzeVideo(dir, video, log, signal);
+      if (analysis.score >= settings.minScore && !analysis.critical) break;
+      mode = 'enhance';
+      fix = BOT.fixInstructions(analysis, analysis.review);
+    }
+    run = BOT.saveRun({ ...run, score: analysis.score, checks: analysis.checks, notes: analysis.review?.notes || [], video: basename(video) });
+    if (analysis.critical || analysis.score < settings.minScore) {
+      step('descartado', { status: 'rejected', error: `Puntuación ${analysis.score} < ${settings.minScore}: no se publica.` });
+      return 1;
+    }
+
+    // 3 · posts
+    step('textos');
+    const posts = await handlers['publish:write'](dir, { networks: settings.networks, idea: run.reference ? `Incluye en la descripción la fuente: ${run.reference}` : '' });
+    if (posts.youtube) posts.youtube = BOT.shortsPost(posts.youtube);
+    PUB.savePosts(dir, posts);
+    if (run.toQueue || (settings.queue.enabled && !run.scheduleAt)) {
+      // Into the synced queue: it goes up when the previous Short has passed its peak, in the hours that did best.
+      const all = BOT.listRuns();
+      const order = Math.max(0, ...BOT.queueRuns(all).map((r) => r.queueOrder ?? 0)) + 1;
+      const waiting = BOT.queueRuns(all).filter((r) => r.status === 'queued').length;
+      step('en cola', { status: 'queued', queued: true, queueOrder: order, scheduled: false, scheduleAt: undefined });
+      log(`📥 En la cola sincronizada (puesto ${waiting + 1}): sale cuando el anterior pase su pico, en la franja que mejor funcionó (${BOT.bestHours(BOT.listRuns(), settings.queue)} h).`);
+      return 0;
+    }
+    if (run.scheduleAt) {
+      // Made from the AI guide: the plan was already approved, so it is left scheduled for its date and time.
+      const at = Math.max(Date.parse(run.scheduleAt) || 0, Date.now() + 10 * 60e3);
+      step('programado', { status: 'scheduled', scheduled: true, scheduleAt: new Date(at).toISOString() });
+      log(`🗓 Programado para ${new Date(at).toLocaleString('es-MX', { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`);
+      return 0;
+    }
+    if (settings.approval) {
+      step('esperando aprobación', { status: 'ready' });
+      log('✋ Listo para publicar: revísalo en 🤖 Bot y pulsa Publicar.');
+      return 0;
+    }
+    return await botPublish(run.id, log, signal);
+  } catch (e) {
+    if (!signal.aborted) BOT.saveRun({ ...run, status: 'failed', error: e.message.slice(0, 400) });
+    else BOT.saveRun({ ...run, status: 'failed', error: 'Cancelado.' });
+    botSend();
+    throw e;
+  }
+}
+
+async function botPublish(id, log, signal) {
+  let run = BOT.getRun(id);
+  const settings = BOT.loadSettings();
+  const acc = PUB.accounts();
+  const nets = settings.networks.filter((n) => acc[n]?.ready);
+  const missing = settings.networks.filter((n) => !acc[n]?.ready);
+  if (missing.length) log(`⚠ Sin conectar en 🔗 Redes: ${missing.map((n) => PUB.NETWORKS[n]).join(', ')}.`);
+  if (!nets.length) { BOT.saveRun({ ...run, status: 'ready', error: 'Conecta YouTube en 🔗 Redes para publicar.' }); botSend(); return 1; }
+  const source = publishSource(run.dir, run.video);
+  const again = PUB.projectPublished(run.dir, nets);
+  const todo = nets.filter((n) => !again.includes(n));
+  if (!todo.length) { log('Ya estaba publicado.'); return 0; }
+  run = BOT.saveRun({ ...run, status: 'publishing', step: 'publicando', error: '' }); botSend();
+  const posts = PUB.loadPublish(run.dir).posts || {};
+  const res = await publishVideo(run.dir, source, todo, posts, { privacy: settings.privacy, ai: settings.ai, madeForKids: false }, log, signal);
+  const ok = (res || []).filter((r) => r.status === 'ok');
+  const yt = ok.find((r) => r.network === 'youtube');
+  BOT.saveRun({ ...run, status: ok.length ? 'published' : 'ready', step: ok.length ? 'publicado' : 'error al publicar',
+    publishedAt: ok.length ? new Date().toISOString() : undefined, results: res || [], youtubeId: yt?.id || run.youtubeId,
+    error: ok.length === (res || []).length ? '' : 'Alguna red falló: mira el registro.' });
+  botSend();
+  return ok.length && ok.length === res.length ? 0 : 1;
+}
+
+function startBot({ topic = '', source = '', reference = '', auto = false, brief = '', styleRules = '', scheduleAt = '', guideId = '', title = '', toQueue = false } = {}) {
+  if (botTask != null) throw new Error('El bot ya está trabajando en un video.');
+  const settings = BOT.loadSettings();
+  if (!settings.niche.trim()) throw new Error('Escribe de qué trata el canal en 🤖 Bot.');
+  const t = String(topic).trim() || BOT.nextTopic(settings, BOT.listRuns());
+  const run = BOT.newRun(t, { auto, source: String(source).slice(0, 3000), reference: String(reference).slice(0, 400),
+    ...(brief && { brief: String(brief).slice(0, 1500) }), ...(styleRules && { styleRules: String(styleRules).slice(0, 1500) }),
+    ...(scheduleAt && { scheduleAt }), ...(guideId && { guideId }), ...(title && { title }), ...(toQueue && { toQueue: true }) });
+  if (auto) BOT.setNextAt(Date.now() + settings.auto.everyHours * 3600e3);
+  botTask = startTask(`🤖 Bot · ${t || 'tema libre'}`, async (log, signal) => {
+    try { return await botPipeline(run, settings, log, signal); } finally { botTask = null; guideSync(); botSend(); }
+  });
+  botSend();
+  return botTask;
+}
+
+// ── AI guide ──
+// The skills the guide works with: the 100 hook formulas of viral-hooks and what the strategy/storytelling
+// skills are for (their description). The channel's own style rules travel in the guide settings.
+function guideSkills() {
+  const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
+  const hooksDb = read(join(CLAUDE_SKILLS_DIR, 'rf-viral-hooks', 'hooks-database.md'));
+  const formulas = [...hooksDb.matchAll(/^\|\s*(\d{3})\s*\|\s*"([^"]+)"/gm)].map((m) => `${m[1]} ${m[2]}`);
+  const cats = [...hooksDb.matchAll(/^## (Category \d+ — .+?)\s*$/gm)].map((m) => m[1]);
+  const desc = (name) => {
+    const t = read(join(CLAUDE_SKILLS_DIR, name, 'SKILL.md'));
+    const d = t.match(/^description:\s*(.+)$/m)?.[1] || t.replace(/^---[\s\S]*?---/, '').split(/\r?\n/).find((l) => l.trim() && !l.startsWith('#')) || '';
+    return d ? `- ${name}: ${d.replace(/^["']|["']$/g, '').trim().slice(0, 300)}` : '';
+  };
+  const notes = ['rf-papercut-strategy', 'rf-storytelling', 'rf-papercut-hook', 'rf-short-form-video'].map(desc).filter(Boolean);
+  return [
+    formulas.length
+      ? `- viral-hooks: 100 fórmulas en 10 categorías (${cats.join('; ')}). Mezcla una que pare el scroll (negación, especificidad, pregunta) con una de retención (historia, confesión, emoción); hooks de menos de 12 palabras, nativos de YouTube Shorts y en español. Fórmulas:\n${formulas.join('\n')}`
+      : '- viral-hooks: hooks de menos de 12 palabras que paren el scroll.',
+    ...notes,
+  ].join('\n');
+}
+// Keeps plan items in step with their runs (built and scheduled, or failed).
+function guideSync() {
+  for (const it of BOT.loadGuide().plan.filter((x) => x.status === 'building')) {
+    const r = it.runId && BOT.getRun(it.runId);
+    if (!r) BOT.updateGuideItem(it.id, { status: 'failed', error: 'No se encontró el video del bot.' });
+    else if (r.status === 'scheduled') BOT.updateGuideItem(it.id, { status: 'scheduled', at: r.scheduleAt, error: '' });
+    else if (['queued', 'publishing'].includes(r.status)) BOT.updateGuideItem(it.id, { status: 'queued', error: '' });
+    else if (r.status === 'failed' && /quota_exceeded|sin créditos/.test(r.error || '')) { voiceFailAt = Date.now(); BOT.updateGuideItem(it.id, { status: 'todo', runId: '', error: 'Esperando créditos de ElevenLabs.' }); }
+    else if (['failed', 'rejected', 'ready'].includes(r.status)) BOT.updateGuideItem(it.id, { status: 'failed', error: r.error || 'No pasó el control de calidad.' });
+  }
+  // Queued items follow their run until it is on YouTube.
+  for (const it of BOT.loadGuide().plan.filter((x) => x.status === 'queued')) {
+    const r = it.runId && BOT.getRun(it.runId);
+    if (r?.status === 'published') BOT.updateGuideItem(it.id, { status: 'published', at: r.publishedAt || it.at, error: '' });
+  }
+}
+// ElevenLabs credits, checked every 30 min: with "Solo ElevenLabs" on, the bot does not start a reel it cannot voice.
+let voiceCredits = null, voiceCreditsAt = 0, voiceFailAt = 0;
+async function refreshVoiceCredits(force = false) {
+  if (!force && Date.now() - voiceCreditsAt < 30 * 60e3) return voiceCredits;
+  voiceCreditsAt = Date.now();
+  try { voiceCredits = await VC.elevenCredits(); } catch { /* network: keep the last answer */ }
+  return voiceCredits;
+}
+// Why the bot must wait for the voice, or '' when it can build.
+function voiceBlock(settings = BOT.loadSettings()) {
+  if (settings.voiceStrict === false || !VC.preferredVoice()) return '';
+  if (!voiceCredits) return 'Comprobando los créditos de ElevenLabs…';
+  if (voiceCredits.left >= 1200) return '';
+  // Some key cannot tell its credits: try it, but wait 1 h after a reel stopped for lack of credits.
+  if (voiceCredits.unknown && Date.now() - voiceFailAt > 3600e3) return '';
+  const when = voiceCredits.resetAt ? new Date(voiceCredits.resetAt).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'el próximo ciclo';
+  return `ElevenLabs sin créditos (${voiceCredits.left} de ${voiceCredits.limit} caracteres): los reels esperan hasta ${when}, o hasta que mejores el plan.`;
+}
+// Starts the next accepted plan item when the bot is free and no scheduled upload is due.
+function guideTick() {
+  guideSync();
+  if (botTask != null || BOT.scheduleStep(BOT.listRuns()).action === 'publish') return;
+  const g = BOT.loadGuide();
+  const it = BOT.nextGuideItem(g);
+  const wait = it ? voiceBlock() : '';
+  if (g.note !== wait) { BOT.saveGuide({ note: wait }); botSend(); }
+  if (!it || wait) return;
+  const brief = [
+    'Propuesta de la Guía IA para este video (respétala):', `- Título sugerido: ${it.title}`,
+    `- Hook sugerido (${it.hookFormula || 'viral-hooks'}): ${it.hook}`, it.angle && `- Metáfora visual: ${it.angle}`,
+    g.style && `Reglas de estilo del canal (obligatorias):\n${g.style}`,
+  ].filter(Boolean).join('\n');
+  try {
+    startBot({ topic: it.topic || it.title, reference: it.reference, brief, styleRules: g.style, guideId: it.id, title: it.title, toQueue: true });
+    const run = BOT.listRuns().find((r) => r.guideId === it.id && r.status === 'creating');
+    BOT.updateGuideItem(it.id, { status: 'building', runId: run?.id || '', error: '' });
+  } catch (e) { BOT.updateGuideItem(it.id, { status: 'failed', error: e.message }); }
+  botSend();
+}
+// Studies the channel and the reference channels, then asks the AI for a plan with a date and time per reel.
+async function guideGenerate(log, signal) {
+  const settings = BOT.loadSettings();
+  if (!settings.niche.trim()) throw new Error('Escribe de qué trata el canal (arriba, en Canal) y guarda.');
+  const g = BOT.loadGuide();
+  let mine = '';
+  const refs = [];
+  if (PUB.accounts().youtube?.ready) {
+    log('📊 Analizando tu canal en YouTube…');
+    try { const c = await PUB.youtubeChannelTop('mine', { signal }); mine = PUB.channelText(c); log(`✔ ${c.name}: ${c.videos} videos recientes, promedio ${c.avgViews} vistas`); } catch (e) { log(`⚠ Tu canal: ${e.message.slice(0, 160)}`); }
+    for (const ref of g.refs.split(/\r?\n+/).map((x) => x.trim()).filter(Boolean).slice(0, 5)) {
+      log(`🔭 Canal de referencia: ${ref}`);
+      try { const c = await PUB.youtubeChannelTop(ref, { max: 6, signal }); refs.push(PUB.channelText(c)); log(`✔ ${c.name}: promedio ${c.avgViews} vistas`); } catch (e) { log(`⚠ ${ref}: ${e.message.slice(0, 160)}`); }
+    }
+  } else log('⚠ YouTube sin conectar: la guía usa solo el historial del bot.');
+  const runs = BOT.listRuns();
+  const recent = [...new Set([...runs.map((r) => r.title), ...g.plan.map((x) => x.title)].filter(Boolean))].slice(0, 40);
+  log('🧠 La IA aplica las skills de hooks y estrategia y arma el plan…');
+  const data = await LLM.askJson(BOT.guidePrompt(settings, g, { recent, learned: BOT.insights(runs), mine, refs: refs.join('\n\n'), skills: guideSkills() }), { signal });
+  const items = (Array.isArray(data.items) ? data.items : []).filter((x) => x && (x.title || x.topic)).slice(0, g.count);
+  if (!items.length) throw new Error('La IA no devolvió propuestas. Prueba otra vez.');
+  const cur = BOT.loadGuide();
+  const keep = cur.plan.filter((x) => x.status !== 'proposed');
+  const taken = [...BOT.scheduledRuns(runs).filter((r) => r.status === 'scheduled').map((r) => r.scheduleAt), ...keep.filter((x) => x.status !== 'failed').map((x) => x.at)];
+  const slots = BOT.planSlots(items.length, cur.slots, taken);
+  const fresh = items.map((x, i) => ({ ...x, id: '', status: 'proposed', at: slots[i] || '' }));
+  BOT.saveGuide({ analysis: String(data.analysis || '').slice(0, 2000), plan: [...keep, ...fresh] });
+  for (const x of fresh) log(`💡 ${x.title} · "${x.hook}"`);
+  log(`✔ ${fresh.length} propuesta(s). Revísalas en 🤖 Bot › Guía IA y pulsa "Crear y poner en cola".`);
+  botSend();
+  return 0;
+}
+
+// Views of the published Shorts, saved on each run so the next ideas learn from them.
+async function refreshBotStats(signal) {
+  const runs = BOT.listRuns().filter((r) => r.youtubeId);
+  if (!runs.length || !PUB.accounts().youtube?.ready) return 0;
+  const stats = await PUB.youtubeStats(runs.map((r) => r.youtubeId), { signal });
+  for (const r of runs) if (stats[r.youtubeId]) BOT.saveRun({ ...r, stats: { youtube: stats[r.youtubeId] }, statsAt: new Date().toISOString() });
+  botSend();
+  return Object.keys(stats).length;
+}
+
+
+// ── publishing queue: one Short at a time; the next waits until the previous one had its audience ──
+const queueLog = (line) => send('task:line', { id: 0, line: `🤖 Cola · ${line}` });
+function queueNote(note) {
+  const s = BOT.loadSettings();
+  if (s.queue.note !== note) { BOT.saveSettings({ queue: { note } }); botSend(); }
+}
+// Adds finished projects (slug + video in renders/) to the end of the queue, in the order given.
+function queueAdd(items = []) {
+  const runs = BOT.listRuns();
+  let order = Math.max(0, ...BOT.queueRuns(runs).map((r) => r.queueOrder ?? 0));
+  const added = [];
+  for (const it of items) {
+    const proj = P.listProjects(PROJECTS_DIR).find((p) => basename(p.dir) === it.slug);
+    if (!proj) throw new Error(`No encuentro el proyecto ${it.slug}.`);
+    const video = it.video || 'final.mp4';
+    publishSource(proj.dir, video);
+    if (runs.some((r) => r.queued && r.dir === proj.dir && ['queued', 'publishing'].includes(r.status))) continue;
+    const m = proj.meta;
+    added.push(BOT.newRun(m.title, { queued: true, queueOrder: ++order, status: 'queued', step: 'en cola', dir: proj.dir, video,
+      title: m.title, hook: m.hook || '', reference: String(m.reference || '').slice(0, 400) }));
+  }
+  botSend();
+  return added.length;
+}
+// Programs finished projects for a set date and time each ({slug, at, video?}).
+function scheduleAdd(items = []) {
+  const runs = BOT.listRuns();
+  const added = [];
+  for (const it of items) {
+    const t = Date.parse(it.at);
+    if (!Number.isFinite(t)) throw new Error(`Fecha no válida para ${it.slug}.`);
+    const proj = P.listProjects(PROJECTS_DIR).find((p) => basename(p.dir) === it.slug);
+    if (!proj) throw new Error(`No encuentro el proyecto ${it.slug}.`);
+    const video = it.video || 'final.mp4';
+    publishSource(proj.dir, video);
+    if (runs.some((r) => r.dir === proj.dir && ['queued', 'scheduled', 'publishing'].includes(r.status))) continue;
+    const m = proj.meta;
+    added.push(BOT.newRun(m.title, { scheduled: true, scheduleAt: new Date(t).toISOString(), status: 'scheduled', step: 'programado', dir: proj.dir, video,
+      title: m.title, hook: m.hook || '', reference: String(m.reference || '').slice(0, 400) }));
+  }
+  botSend();
+  return added.length;
+}
+function queueMove(id, dir) {
+  const list = BOT.queueRuns(BOT.listRuns()).filter((r) => r.status === 'queued');
+  const i = list.findIndex((r) => r.id === id), j = i + (dir < 0 ? -1 : 1);
+  if (i < 0 || j < 0 || j >= list.length) return false;
+  const [a, b] = [list[i], list[j]];
+  BOT.saveRun({ ...a, queueOrder: b.queueOrder }); BOT.saveRun({ ...b, queueOrder: a.queueOrder });
+  botSend();
+  return true;
+}
+
+// Texts (skills-based publish:write) if missing, then the upload as public Short, category Science & Technology.
+async function publishQueued(id, log, signal) {
+  let run = BOT.getRun(id);
+  const idle = run.scheduled ? { status: 'scheduled', step: 'programado' } : { status: 'queued', step: 'en cola' };
+  const settings = BOT.loadSettings();
+  const q = settings.queue;
+  if (!PUB.accounts().youtube?.ready) { queueNote('Conecta YouTube en 🔗 Redes para que la cola publique.'); return 1; }
+  const source = publishSource(run.dir, run.video);
+  if (PUB.projectPublished(run.dir, ['youtube']).length) {
+    // Keep its YouTube id and real upload time, so the queue can measure it like any other.
+    const prev = PUB.loadPublish(run.dir).history.filter((x) => x.network === 'youtube' && x.id).at(-1);
+    log(`Ya estaba publicado en YouTube${prev?.url ? ` (${prev.url})` : ''}: se marca como publicado.`);
+    const at = run.publishedAt || prev?.at || new Date().toISOString();
+    BOT.saveRun({ ...run, status: 'published', step: 'publicado', publishedAt: at,
+      ...(prev && { youtubeId: prev.id, privacyNow: prev.privacy || '', ...(prev.privacy === 'public' && { publicSince: at }) }) }); botSend();
+    return 0;
+  }
+  run = BOT.saveRun({ ...run, status: 'publishing', step: 'escribiendo textos', error: '' }); botSend();
+  try {
+    let posts = PUB.loadPublish(run.dir).posts || {};
+    if (!posts.youtube?.title) {
+      log('── textos con las skills de publicación ──');
+      const idea = [run.reference && `Incluye en la descripción la fuente: ${run.reference}`, 'Es un YouTube Short de divulgación científica en español.'].filter(Boolean).join(' ');
+      const w = await handlers['publish:write'](run.dir, { networks: ['youtube'], idea });
+      posts = { ...posts, ...w };
+    }
+    if (posts.youtube) {
+      posts.youtube = BOT.shortsPost(posts.youtube);
+      const desc = String(posts.youtube.description || '');
+      if (run.reference && !desc.includes(run.reference.slice(0, 30))) posts.youtube.description = `${desc}\n\nFuente: ${run.reference}`.slice(0, 4400);
+    }
+    PUB.savePosts(run.dir, posts);
+    run = BOT.saveRun({ ...run, step: 'subiendo' }); botSend();
+    const res = await publishVideo(run.dir, source, ['youtube'], posts, { privacy: q.privacy, category: q.category, ai: settings.ai, madeForKids: false }, log, signal);
+    const yt = (res || []).find((r) => r.network === 'youtube' && r.status === 'ok');
+    if (!yt) {
+      BOT.saveRun({ ...run, ...idle, error: 'No se pudo subir: mira el registro. Se reintenta en la siguiente vuelta.' }); botSend();
+      return 1;
+    }
+    const now = new Date().toISOString();
+    const privacyNow = yt.privacy || q.privacy;
+    BOT.saveRun({ ...run, status: 'published', step: 'publicado', publishedAt: now, youtubeId: yt.id, results: res, privacyNow,
+      history: [], ...(privacyNow === 'public' && { publicSince: now }) });
+    if (q.privacy === 'public' && privacyNow !== 'public') {
+      queueNote(`YouTube dejó "${run.title}" como ${privacyNow}: tu proyecto de API aún no está verificado. Hazlo público en YouTube Studio; la cola lo detecta sola.`);
+      log(`⚠ YouTube lo dejó ${privacyNow}.`);
+    } else log(`✔ Publicado: ${yt.url}`);
+    botSend();
+    return 0;
+  } catch (e) {
+    BOT.saveRun({ ...BOT.getRun(id), ...idle, error: e.message.slice(0, 400) }); botSend();
+    throw e;
+  }
+}
+
+// Counters of the Short on air (every 30 min), so the queue sees when its audience peaks.
+async function queueSnapshot(signal) {
+  const runs = BOT.listRuns();
+  const fresh = (r) => Date.now() - Date.parse(r.publishedAt || 0) < 72 * 3600e3;
+  const live = [...BOT.queueRuns(runs).filter((r) => !r.evaluation), ...BOT.scheduledRuns(runs).filter(fresh)].filter((r) => r.status === 'published' && r.youtubeId);
+  if (!live.length || !PUB.accounts().youtube?.ready) return 0;
+  const stats = await PUB.youtubeStats(live.map((r) => r.youtubeId), { signal });
+  for (const r of live) if (stats[r.youtubeId]) BOT.saveRun(BOT.addSnapshot(r, stats[r.youtubeId]));
+  botSend();
+  return live.length;
+}
+
+let lastSnap = 0, queueBusy = false, queueFailAt = 0;
+async function queueTick({ force = false } = {}) {
+  if (queueBusy) return;
+  queueBusy = true;
+  let again = false;
+  try {
+    if (force || Date.now() - lastSnap >= 30 * 60e3) { lastSnap = Date.now(); await queueSnapshot().catch((e) => queueLog(`estadísticas: ${e.message}`)); }
+    const settings = BOT.loadSettings();
+    // Videos programmed for a set time go first: their time is a promise.
+    const sched = BOT.scheduleStep(BOT.listRuns());
+    if (sched.action === 'publish') {
+      if (botTask != null || Date.now() - queueFailAt < 15 * 60e3) return;
+      const run = BOT.getRun(sched.id);
+      queueLog(`publicando "${run.title}" (programado).`);
+      botTask = startTask(`🤖 Programado · ${run.title}`, async (log, signal) => {
+        try { log(sched.reason); const c = await publishQueued(sched.id, log, signal); if (c) queueFailAt = Date.now(); return c; } catch (e) { queueFailAt = Date.now(); throw e; } finally { botTask = null; botSend(); }
+      });
+      return;
+    }
+    const step = BOT.queueStep(settings, BOT.listRuns());
+    if (step.action === 'evaluate') {
+      const run = BOT.getRun(step.id);
+      const evaluation = BOT.evaluateRun(run, BOT.listRuns(), settings.queue);
+      BOT.saveRun({ ...run, evaluation, step: 'evaluado' });
+      queueLog(`"${run.title}" evaluado: ${evaluation.views} vistas en ${evaluation.hours} h. ${evaluation.verdict}`);
+      queueNote(`"${run.title}" evaluado. ${evaluation.verdict}`);
+      again = true;
+      return;
+    }
+    if (step.action === 'publish') {
+      if (botTask != null) { queueNote('Esperando a que el bot termine su tarea para publicar el siguiente.'); return; }
+      if (BOT.scheduleNear(BOT.listRuns())) { queueNote('Hay un video programado a menos de 2 h: la cola espera para no competir por la misma audiencia.'); return; }
+      if (Date.now() - queueFailAt < 15 * 60e3) { queueNote('La última subida falló: se reintenta en unos minutos (mira el registro).'); return; }
+      const run = BOT.getRun(step.id);
+      queueNote(`Publicando "${run.title}". ${step.reason}`);
+      botTask = startTask(`🤖 Cola · ${run.title}`, async (log, signal) => {
+        try { log(step.reason); const c = await publishQueued(step.id, log, signal); if (c) queueFailAt = Date.now(); return c; } catch (e) { queueFailAt = Date.now(); throw e; } finally { botTask = null; botSend(); }
+      });
+      return;
+    }
+    queueNote(step.reason);
+  } catch (e) { queueLog(e.message); }
+  finally { queueBusy = false; if (again) setTimeout(() => queueTick(), 0); }
+}
+
+let lastStats = 0;
+// ── always-on bot + watchdog ──
+// While "Bot activo" is on and the app is open: the loop beats every minute, Windows is kept from suspending the
+// app, and a watchdog checks every 2 min that the loop beats, no task hangs and no upload is left half-way.
+let lastTickAt = 0, lastWatchAt = 0, watchNote = '', awakeId = null;
+function applyActive(on = BOT.loadSettings().active) {
+  if (on && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension');
+  if (!on && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
+}
+function watchState() {
+  const s = BOT.loadSettings();
+  const next = BOT.nextScheduled(BOT.listRuns());
+  return { active: s.active, lastTickAt, lastWatchAt, note: watchNote, awake: awakeId != null,
+    next: next && { title: next.title, at: next.scheduleAt } };
+}
+function watchdog() {
+  if (!BOT.loadSettings().active) return;
+  lastWatchAt = Date.now();
+  const t = botTask != null ? taskInfo.get(botTask) : null;
+  const runs = BOT.listRuns();
+  const w = BOT.watchdogCheck({ lastTickAt, task: t, busy: tasks.size > 0, runs });
+  const notes = [];
+  const say = (m) => { notes.push(m); send('task:line', { id: 0, line: `🐕 ${m}` }); };
+  if (w.abort && t) {
+    say(`"${t.label}" lleva ${Math.round((Date.now() - t.since) / 60e3)} min: se cancela y se reintenta.`);
+    tasks.get(botTask)?.abort(); // its own finally frees the bot; the next minute's tick starts again
+  }
+  for (const id of w.reset) {
+    const r = BOT.getRun(id);
+    if (!r || !(r.scheduled || r.queued)) continue;
+    BOT.saveRun({ ...r, status: r.scheduled ? 'scheduled' : 'queued', step: r.scheduled ? 'programado' : 'en cola',
+      error: 'La subida se quedó a medias: comprueba en YouTube Studio que no esté ya publicado.' });
+    say(`"${r.title}" se quedó subiendo sin tarea: vuelve a su lugar.`);
+  }
+  if (w.late.length) notes.push(`${w.late.length} programado(s) con retraso: se publican en cuanto el bot quede libre.`);
+  if (w.tick) say('El ciclo del bot no respondía: se reanuda.');
+  watchNote = notes.join(' ');
+  if (w.tick || w.reset.length) botTick();
+  botSend();
+}
+
+function botTick() {
+  lastTickAt = Date.now();
+  applyActive();
+  if (!BOT.loadSettings().active) return;
+  refreshVoiceCredits().catch(() => {});
+  try {
+    if (!voiceBlock() && BOT.isDue(BOT.loadSettings(), BOT.listRuns(), { busy: botTask != null })) startBot({ auto: true });
+  } catch (e) { send('task:line', { id: 0, line: `🤖 ${e.message}` }); }
+  if (Date.now() - lastStats > 6 * 3600e3) { lastStats = Date.now(); refreshBotStats().catch(() => {}); }
+  queueTick();
+  try { guideTick(); } catch (e) { send('task:line', { id: 0, line: `🧭 ${e.message}` }); }
+}
+
+function botHandlers() {
+  return {
+    'bot:get': () => ({ watch: watchState(), settings: BOT.loadSettings(), guide: BOT.loadGuide(), runs: BOT.listRuns(), busy: botTask != null, ranking: BOT.ranking(BOT.listRuns()),
+      accounts: PUB.accounts(), projects: P.listProjects(PROJECTS_DIR).map((p) => ({ slug: basename(p.dir), title: p.meta.title })) }),
+    'bot:save': (s) => BOT.saveSettings(s || {}),
+    'bot:active': (on) => {
+      const s = BOT.saveSettings({ active: !!on });
+      applyActive(s.active);
+      watchNote = '';
+      if (s.active) { botTick(); watchdog(); }
+      botSend();
+      return watchState();
+    },
+    'bot:guide:save': (g) => { const out = BOT.saveGuide(g || {}); botSend(); return out; },
+    'bot:guide:generate': (g) => { if (g) BOT.saveGuide(g); return startTask('🧭 Guía IA · plan de reels', (log, signal) => guideGenerate(log, signal)); },
+    'bot:guide:item': (id, patch) => {
+      const it = BOT.loadGuide().plan.find((x) => x.id === id);
+      if (!it) throw new Error('Esa propuesta ya no existe.');
+      if (!['proposed', 'failed', 'todo'].includes(it.status)) throw new Error('Esa propuesta ya se está creando.');
+      const allowed = ['title', 'topic', 'hook', 'angle', 'reference', 'at'];
+      const out = BOT.updateGuideItem(id, Object.fromEntries(Object.entries(patch || {}).filter(([k]) => allowed.includes(k))));
+      botSend(); return out;
+    },
+    'bot:guide:accept': (ids) => {
+      const list = BOT.loadGuide().plan.filter((x) => (ids || []).includes(x.id) && ['proposed', 'failed'].includes(x.status));
+      const noDate = list.find((x) => !x.at);
+      if (noDate) throw new Error(`Ponle fecha y hora a "${noDate.title}".`);
+      for (const it of list) BOT.updateGuideItem(it.id, { status: 'todo', error: '' });
+      guideTick(); botSend();
+      return list.length;
+    },
+    'bot:guide:remove': (id) => {
+      const it = BOT.loadGuide().plan.find((x) => x.id === id);
+      if (it?.status === 'building') throw new Error('Se está creando: cancélalo en la lista de tareas.');
+      BOT.saveGuide({ plan: BOT.loadGuide().plan.filter((x) => x.id !== id) }); botSend(); return true;
+    },
+    'bot:guide:clear': () => { BOT.saveGuide({ plan: BOT.loadGuide().plan.filter((x) => ['todo', 'building'].includes(x.status)) }); botSend(); return true; },
+    'bot:run': (opts) => startBot(opts || {}),
+    'bot:approve': (id) => {
+      const run = BOT.getRun(id);
+      if (!run || !['ready'].includes(run.status)) throw new Error('Ese video no está esperando aprobación.');
+      return startTask(`🤖 Publicar · ${run.title}`, (log, signal) => botPublish(id, log, signal));
+    },
+    'bot:reject': (id) => { const r = BOT.getRun(id); if (r) BOT.saveRun({ ...r, status: 'rejected', step: 'descartado por ti' }); botSend(); return true; },
+    'bot:queue:add': (items) => queueAdd(items || []),
+    'bot:queue:remove': (id) => { const r = BOT.getRun(id); if (r?.status === 'queued') BOT.saveRun({ ...r, queued: false, status: 'rejected', step: 'quitado de la cola' }); botSend(); return true; },
+    'bot:queue:move': (id, dir) => queueMove(id, dir),
+    'bot:queue:check': () => queueTick({ force: true }).then(() => BOT.loadSettings().queue.note),
+    'bot:schedule:add': (items) => scheduleAdd(items || []),
+    'bot:schedule:remove': (id) => { const r = BOT.getRun(id); if (r?.status === 'scheduled') BOT.saveRun({ ...r, scheduled: false, status: 'rejected', step: 'programación cancelada' }); botSend(); return true; },
+    'bot:schedule:set': (id, at) => { const r = BOT.getRun(id); const t = Date.parse(at); if (r?.status !== 'scheduled' || !Number.isFinite(t)) throw new Error('No se puede reprogramar.'); BOT.saveRun({ ...r, scheduleAt: new Date(t).toISOString() }); botSend(); return true; },
+    'bot:queue:now': (id) => {
+      const r = BOT.getRun(id);
+      if (!r || !['queued', 'scheduled'].includes(r.status)) throw new Error('Ese video no está en la cola.');
+      if (botTask != null) throw new Error('El bot ya está trabajando.');
+      botTask = startTask(`🤖 Cola · ${r.title}`, async (log, signal) => {
+        try { return await publishQueued(id, log, signal); } finally { botTask = null; botSend(); }
+      });
+      return botTask;
+    },
+    'bot:stats': () => startTask('🤖 Estadísticas de YouTube', async (log, signal) => {
+      const n = await refreshBotStats(signal);
+      log(n ? `✔ ${n} video(s) actualizados` : 'Aún no hay Shorts publicados por el bot (o YouTube no está conectado).');
+      return 0;
+    }),
+  };
 }
 
 const handlers = {
@@ -222,42 +1026,115 @@ const handlers = {
   'run:snapshot': (dir) => startTask('Snapshot PNG', (log, signal) => hf('snapshot', dir, {}, log, signal)),
   'run:preview': (dir) => startTask('Vista previa en navegador', (log, signal) => hf('preview', dir, {}, log, signal)),
   'run:stopPreview': (dir) => startTask('Detener vista previa', (log, signal) => node([HF_BIN, 'preview', dir, '--stop'], dir, log, signal)),
-  'run:render': (dir, { quality = 'draft', format = 'mp4' } = {}) => {
-    const meta = P.readProject(dir);
-    return startTask(`Render ${quality} · ${format}`, (log, signal) =>
-      hf('render', dir, { name: meta.slug, quality, format, fps: PRESETS[meta.preset]?.fps }, log, signal));
-  },
+  // Render with the voice of Contenido: when "Incluir voz" is on, the narrated copy is the final output.
+  'run:render': (dir, { quality = 'draft', format = 'mp4' } = {}) =>
+    startTask(`Render ${quality} · ${format}`, async (log, signal) => (await renderProject(dir, { quality, format }, log, signal)).code),
   'run:generate': (dir, { mode = 'enhance', instructions = '', creativity = 'equilibrado' } = {}) => {
-    const meta = P.readProject(dir);
-    const byId = Object.fromEntries(catalog().map((s) => [s.id, s]));
-    const skills = (meta.pipeline || []).map((id) => byId[id]).filter(Boolean);
-    return startTask(`Claude · ${mode}${skills.length ? ` · ${skills.length} skills` : ''}`, async (log, signal) => {
-      log('✍ Escribiendo hook, guion y CTA…');
-      const copy = await AI.askClaudeJson(copyPrompt(meta, instructions), { signal });
-      const hook = String(copy.hook || '').trim();
-      const script = String(copy.script || '').trim();
-      const cta = String(copy.cta || '').trim();
-      if (!hook && !script) throw new Error('Claude no devolvió hook ni guion.');
-      const fresh = { ...P.readProject(dir), hook: hook || meta.hook, script: script || meta.script, cta: cta || meta.cta };
-      P.writeProject(dir, fresh);
-      log(`✔ hook: ${fresh.hook}`);
-      return generate(dir, fresh, skills, { mode, instructions: ST.styleBrief(fresh) + ST.creativityBrief(creativity) + instructions, signal }, log);
-    });
+    const n = (P.readProject(dir).pipeline || []).length;
+    return startTask(`Claude · ${mode}${n ? ` · ${n} skills` : ''}`, (log, signal) => generateProject(dir, { mode, instructions, creativity }, log, signal));
   },
   'themes:generate': async (description) => {
     const text = String(description || '').trim();
     if (!text) throw new Error('Describe el tema que quieres.');
-    const data = await AI.askClaudeJson(themePrompt(text));
+    const data = await LLM.askJson(themePrompt(text));
     return P.saveCustomTheme({ name: data.name, ground: data.ground, ink: data.ink, accent: data.accent, fontKey: data.fontKey });
+  },
+  // Hook + script + CTA from the AI; the voice text is built from exactly the same words.
+  'project:writeCopy': async (dir, form = {}) => {
+    const meta = { ...P.readProject(dir), ...form };
+    const data = await LLM.askJson(writeCopyPrompt(meta, String(form.idea || '').trim(), chatContext(dir)));
+    const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const hook = clean(data.hook);
+    const lines = Array.isArray(data.script) ? data.script : String(data.script || '').split(/\n+/);
+    const script = lines.map(clean).filter(Boolean).join('\n');
+    const cta = clean(data.cta);
+    if (!hook && !script) throw new Error('La IA no devolvió hook ni guion. Prueba otra vez.');
+    return { hook, script, cta, voice: VC.narrationText({ hook, script, cta }) };
+  },
+  // Skills the AI recommends for this reel. Nothing is installed here: the GUI shows them and the user applies them.
+  'project:recommendSkills': async (dir) => {
+    const meta = P.readProject(dir);
+    const repos = handlers['skills:list']();
+    const data = await LLM.askJson(skillsPrompt(meta, repos, chatContext(dir)));
+    const byId = new Map(repos.flatMap((r) => r.skills.map((s) => [s.id, { ...s, repo: r.repo, cloned: r.cloned }])));
+    const seen = new Set();
+    const skills = (Array.isArray(data.skills) ? data.skills : [])
+      .map((x) => (typeof x === 'string' ? { id: x } : x))
+      .filter((x) => byId.has(x?.id) && !seen.has(x.id) && seen.add(x.id))
+      .map((x) => ({ ...byId.get(x.id), why: String(x.why || '').slice(0, 200) }));
+    if (!skills.length) throw new Error('La IA no eligió skills del catálogo. Prueba otra vez.');
+    return { skills, reason: String(data.reason || '').slice(0, 300) };
   },
   'project:suggest': async (dir) => {
     const meta = P.readProject(dir);
-    const data = await AI.askClaudeJson(suggestPrompt(meta));
+    const data = await LLM.askJson(suggestPrompt(meta));
     const style = ST.STYLES[data.style] ? data.style : meta.style || 'limpio';
     const elements = (Array.isArray(data.elements) ? data.elements : []).filter((k) => ST.ELEMENTS[k]);
     P.writeProject(dir, { ...meta, style, elements });
     return { style, elements, reason: String(data.reason || '').slice(0, 400) };
   },
+  'publish:accounts': () => PUB.accounts(),
+  'publish:selectPage': (id) => (PUB.selectPage(id), PUB.accounts()),
+  'publish:disconnect': (which) => (PUB.disconnect(which), PUB.accounts()),
+  'publish:connectMeta': async (input) => { await PUB.connectMeta(input || {}); return PUB.accounts(); },
+  'publish:connectYoutube': (input) => startTask('Conectar YouTube', async (log, signal) => {
+    log('Se abrió tu navegador: inicia sesión en Google y elige el canal.');
+    log(`✔ Canal conectado: ${await PUB.connectYoutube(input || {}, (u) => shell.openExternal(u), { signal })}`);
+    return 0;
+  }),
+  'publish:get': (dir) => ({
+    ...PUB.loadPublish(dir), accounts: PUB.accounts(), networks: PUB.NETWORKS,
+    skills: postSkills().map((s) => ({ id: s.id, name: s.name, labelEs: s.labelEs })),
+  }),
+  'publish:savePosts': (dir, posts) => (PUB.savePosts(dir, posts), true),
+  // Texts for each network, guided by ReelForge's own publicar-redes skill plus the ones the user ticked.
+  'publish:write': async (dir, { networks = [], skills = [], idea = '' } = {}) => {
+    const nets = networks.filter((n) => PUB.NETWORKS[n]);
+    if (!nets.length) throw new Error('Elige al menos una red.');
+    // Claude gets the prompt as a command-line argument, which Windows limits to 32k characters.
+    const picked = postSkills().filter((s) => skills.includes(s.id)).slice(0, 4);
+    const guides = [{ name: 'publicar-redes', text: readFileSync(OWN_POST_SKILL, 'utf8') },
+      ...picked.map((s) => ({ name: s.name, text: readFileSync(join(S.skillDir(s), 'SKILL.md'), 'utf8').slice(0, 3500) }))];
+    const data = await LLM.askJson(PUB.postsPrompt(P.readProject(dir), nets, chatContext(dir), guides, String(idea).slice(0, 1000)));
+    const posts = { ...PUB.loadPublish(dir).posts };
+    for (const n of nets) {
+      const d = data[n];
+      if (!d?.description && !d?.title) throw new Error(`La IA no escribió el texto de ${PUB.NETWORKS[n]}. Prueba otra vez.`);
+      posts[n] = { title: String(d.title || ''), description: String(d.description || ''), hashtags: PUB.cleanPost(n, d).tags.map((t) => `#${t}`).join(' ') };
+    }
+    PUB.savePosts(dir, posts);
+    return posts;
+  },
+  // Called before the confirmation, so the user sees problems and repeats before anything is uploaded.
+  'publish:check': async (dir, { video, networks = [] }) => {
+    const info = await probeVideo(publishSource(dir, video));
+    return { info, problems: PUB.videoProblems(info, networks), repeated: PUB.alreadyPublished(dir, video, networks) };
+  },
+  'run:publish': (dir, { video, networks = [], posts = {}, opts = {}, repeat = false } = {}) => {
+    const source = publishSource(dir, video);
+    const nets = [...new Set(networks)].filter((n) => PUB.NETWORKS[n]);
+    const acc = PUB.accounts();
+    if (!nets.length) throw new Error('Elige al menos una red.');
+    for (const n of nets) {
+      if (!acc[n].ready) throw new Error(`${PUB.NETWORKS[n]} no está conectado: hazlo en 🔗 Redes.`);
+      if (n === 'youtube' && !PUB.cleanPost(n, posts[n]).title) throw new Error('YouTube necesita un título.');
+    }
+    if (!['private', 'unlisted', 'public'].includes(opts.privacy)) throw new Error('Elige la visibilidad de YouTube.');
+    const again = PUB.alreadyPublished(dir, video, nets);
+    if (again.length && !repeat) throw new Error(`Este video ya se publicó en: ${again.map((n) => PUB.NETWORKS[n]).join(', ')}.`);
+    const key = resolve(dir);
+    if (publishing.has(key)) throw new Error('Ya hay una publicación en marcha para este proyecto.');
+    publishing.add(key);
+    return startTask(`Publicar en ${nets.map((n) => PUB.NETWORKS[n]).join(', ')}`, async (log, signal) => {
+      try {
+        const res = await publishVideo(dir, source, nets, posts, opts, log, signal);
+        return res && res.every((r) => r.status === 'ok') ? 0 : 1;
+      } finally {
+        publishing.delete(key);
+      }
+    });
+  },
+  ...botHandlers(),
   'run:syncSkills': () =>
     startTask('Sincronizar repos de skills', async (log) => {
       const res = await S.syncAll(log);
@@ -266,6 +1143,18 @@ const handlers = {
       return bad ? 1 : 0;
     }),
   'run:doctor': () => startTask('Doctor', (log) => runDoctor(log)),
+  'llm:get': () => ({ ...LLM.maskedLlmConfig(), providers: LLM.LLM_PROVIDERS }),
+  'llm:save': (input) => { LLM.saveLlmConfig(input); return LLM.maskedLlmConfig(); },
+  'llm:test': () => LLM.testLlm().then((r) => r, (e) => ({ ok: false, detail: e.message })),
+  // Claude Code uses the login of the `claude` CLI on this PC; this reports whether that login exists.
+  'llm:claude': async () => {
+    const bin = await which('claude');
+    if (!bin) return { installed: false, loggedIn: false, method: '' };
+    const out = [];
+    await runStreaming(bin, ['auth', 'status'], { onLine: (l) => out.push(l) }).catch(() => 1);
+    const txt = out.join('\n');
+    return { installed: true, loggedIn: /"loggedIn":\s*true/.test(txt), method: (txt.match(/"authMethod":\s*"([^"]+)"/) || [])[1] || '' };
+  },
   'voice:get': () => ({ ...VC.maskedVoiceConfig(), catalog: Object.entries(VC.PROVIDERS).map(([id, p]) => ({ id, label: p.label, defaultVoice: p.defaultVoice, defaultModel: p.defaultModel, keyHint: p.keyHint })) }),
   'voice:save': (input) => { VC.saveVoiceConfig(input); return VC.maskedVoiceConfig(); },
   'voice:list': () => VC.listVoices(),
@@ -278,26 +1167,7 @@ const handlers = {
       return 0;
     } catch (e) { log(`✖ ${e.message}`); return 1; }
   }),
-  'run:narrate': (dir) => {
-    const meta = P.readProject(dir);
-    const src = latestVideo(dir);
-    return startTask('Narración con voz', async (log, signal) => {
-      if (!src) { log('✖ Primero renderiza el reel: la narración se mezcla sobre el video más reciente.'); return 1; }
-      // The voice-over text and voice chosen in Contenido win; without them, the reel's hook + guion + CTA is read.
-      const vo = meta.voiceOver || {};
-      const text = (vo.text || '').trim() || VC.narrationText(meta);
-      if (!text) { log('✖ El reel no tiene guion, hook ni CTA que narrar.'); return 1; }
-      const pick = vo.provider ? { provider: vo.provider, voice: vo.voice } : null;
-      const stamp = Date.now();
-      const audio = join(dir, 'renders', `narration-${stamp}.mp3`);
-      const code = await VC.synthesize(text, audio, { log, pick }).then(() => 0, (e) => { log(`✖ ${e.message}`); return 1; });
-      if (code !== 0) return code;
-      const dest = join(dir, 'renders', `${basename(src).replace(/.[^.]+$/, '')}-voz-${stamp}.mp4`);
-      const mix = await ffmpegRun(ff.narrateArgs(src, audio, dest), log, signal);
-      if (mix === 0) log(`→ ${dest}`);
-      return mix;
-    });
-  },
+  // Narrates a finished video with the voice-over of Contenido (text and voice chosen there).
   'run:ffmpeg': (dir, tool, opts = {}) => {
     const meta = P.readProject(dir);
     const src = latestVideo(dir);
@@ -396,12 +1266,20 @@ function chatSend(dir, text) {
       C.saveChat(dir, chat);
       const system = C.buildSystemPrompt(P.readProject(dir), handlers['skills:list'](), chat.stage);
       const bin = await claudePath();
+      const route = LLM.claudeCliRoute();
+      // The CLI retries a dead gateway for minutes; check FreeLLMAPI first so a stopped server fails right away.
+      if (route.model) {
+        await LLM.testLlm().catch((e) => {
+          throw new Error(`${route.label} no responde (${e.cause?.code || e.message}). Enciende FreeLLMAPI o elige Claude en Configuración › IA generativa.`);
+        });
+      }
 
       const runTurn = async (sessionId) => {
         const out = { deltas: '', current: '', texts: [], tools: 0, session: null, result: null, raw: [] };
         const message = sessionId ? text : C.historyPreamble(prior) + text;
-        const code = await runStreaming(bin, C.chatArgs({ message, system, sessionId, addDirs: [REPOS_DIR] }), {
+        const code = await runStreaming(bin, C.chatArgs({ message, system, sessionId, addDirs: [REPOS_DIR], model: route.model }), {
           cwd: dir,
+          env: route.env,
           signal: ctl.signal,
           onLine: (line) => {
             const ev = C.parseChatEvent(line);
@@ -434,7 +1312,7 @@ function chatSend(dir, text) {
         emit('tool', { tools: [{ name: 'nueva sesión', hint: 'la sesión anterior no se pudo reanudar' }] });
         r = await runTurn(null);
       }
-      if (!r.full) throw new Error(r.raw.slice(-3).join(' ') || `claude terminó con código ${r.code}`);
+      if (!r.full) throw new Error(`${route.label}: ${r.raw.slice(-3).join(' ') || `terminó con código ${r.code}`}`);
 
       const { text: clean, actions } = C.parseActions(r.full);
       const fresh = C.loadChat(dir);
@@ -481,7 +1359,17 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Tokens that can post in the user's name are stored encrypted with the Windows account (DPAPI).
+  if (safeStorage.isEncryptionAvailable()) PUB.setVault({
+    encrypt: (s) => safeStorage.encryptString(s).toString('base64'),
+    decrypt: (s) => safeStorage.decryptString(Buffer.from(s, 'base64')),
+  });
   Menu.setApplicationMenu(null);
+  // The bot: runs left half-way are closed, and the schedule is checked every minute while the app is open.
+  BOT.closeStaleRuns();
+  setInterval(botTick, 60e3);
+  setInterval(watchdog, 2 * 60e3);
+  setTimeout(botTick, 15e3);
   protocol.handle('rf', (req) => {
     const file = resolveRf(req.url);
     if (!file || !existsSync(file) || statSync(file).isDirectory()) return new Response('no encontrado', { status: 404 });

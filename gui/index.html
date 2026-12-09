@@ -13,9 +13,12 @@
     <div class="side-title">Proyectos <span id="proj-count" class="muted"></span></div>
     <ul id="projects"></ul>
     <div class="side-foot">
+      <button class="primary wide" data-nav="bot">🤖 Bot de Shorts</button>
       <button class="ghost wide" data-nav="themes">🎨 Temas</button>
       <button class="ghost wide" data-nav="skills">🧩 Skills</button>
       <button class="ghost wide" data-nav="voice">🎙 Voz</button>
+      <button class="ghost wide" data-nav="llm">🧠 IA generativa</button>
+      <button class="ghost wide" data-nav="social">🔗 Redes</button>
       <button class="ghost wide" data-nav="doctor">🩺 Doctor</button>
       <div class="muted tiny" id="paths"></div>
     </div>
@@ -84,6 +87,7 @@
             <button data-tab="ai">IA + skills</button>
             <button data-tab="render">Render</button>
             <button data-tab="tools">FFmpeg</button>
+            <button data-tab="publish">🚀 Publicar</button>
           </nav>
 
           <div class="tab chat" id="tab-chat">
@@ -109,9 +113,12 @@
               <label>Tema<select name="theme" id="e-theme"></select></label>
               <label>Estilo de animación<select name="style" id="e-style"></select></label>
               <div class="span2 elements-box"><span class="muted tiny">Elementos visuales</span><div class="elements" id="e-elements"></div>
-                <div class="row"><button type="button" class="ghost small" id="suggest-style">✨ Sugerir con Claude</button><span id="suggest-note" class="muted tiny"></span></div></div>
+                <div class="row"><button type="button" class="ghost small" id="suggest-style">✨ Sugerir con IA</button><span id="suggest-note" class="muted tiny"></span></div></div>
               <label>Duración (s)<input name="duration" type="number" min="6" max="180" /></label>
               <label>Usuario<input name="handle" /></label>
+              <div class="span2 copy-ai"><span class="muted tiny">Escribir con IA: usa el título, la conversación del chat y esta idea. El mismo texto va a la pantalla y a la voz.</span>
+                <div class="row"><input id="copy-idea" placeholder="Idea o enfoque (opcional): p. ej. tono indignado, dato de salarios…" /><button type="button" class="primary small" id="copy-ai">✨ Escribir guion con IA</button></div>
+                <span id="copy-note" class="muted tiny"></span></div>
               <label class="span2">Hook<input name="hook" /></label>
               <label class="span2">Guion<textarea name="script" rows="5"></textarea></label>
               <label class="span2">CTA<input name="cta" /></label>
@@ -119,7 +126,10 @@
                 <div class="row"><button type="button" class="ghost small" id="e-end-pick">🖼 Elegir imagen</button><span id="e-end-name" class="muted tiny">sin imagen</span><button type="button" class="ghost small" id="e-end-clear">✕ Quitar</button></div></div>
               <div class="span2 voice-over"><span class="muted tiny">Voz en off: texto que se narra y voz que lo lee</span>
                 <textarea id="vo-text" rows="4" placeholder="Vacío = se narra hook + guion + CTA"></textarea>
-                <div class="row"><select id="vo-voice"><option value="">Cargando voces…</option></select><button type="button" class="ghost small" id="vo-fill">↺ Usar hook + guion + CTA</button><button type="button" class="ghost small" id="vo-listen">🔊 Escuchar</button></div>
+                <div class="row"><select id="vo-voice"><option value="">Cargando voces…</option></select><button type="button" class="ghost small" id="vo-fill">↺ Igualar al guion</button><button type="button" class="ghost small" id="vo-listen">🔊 Escuchar</button></div>
+                <label class="row"><input type="checkbox" id="vo-enabled" /> Incluir esta voz en el render final</label>
+                <span class="muted tiny">Si está marcada, el render sale ya con la voz seleccionada aquí (sin paso aparte) y conserva su música y efectos. Si la composición ya lleva su propia voz, no se añade otra. Sin marcar, no se añade voz.</span>
+                <span id="vo-match" class="vo-match tiny"></span>
                 <span id="vo-note" class="muted tiny"></span></div>
               <div class="span2 actions">
                 <button type="button" class="ghost" id="save-only">Guardar datos</button>
@@ -133,9 +143,11 @@
             <label>Modo<select id="gen-mode"></select></label>
             <label>Creatividad<select id="gen-creativity"><option value="conservador">Conservador · fiel al guion</option><option value="equilibrado" selected>Equilibrado</option><option value="atrevido">Atrevido · ideas visuales propias</option></select></label>
             <label id="gen-instr-wrap" class="hidden">Instrucción<textarea id="gen-instr" rows="3" placeholder="Haz que el hook entre con un zoom y glitch…"></textarea></label>
+            <div class="skill-rec-box"><div class="row"><button class="ghost small" id="skills-rec">✨ Recomendar skills con IA</button><span class="muted tiny">Lee el guion y el chat y marca las ideales. También puedes pedírselas al chat en cualquier momento.</span></div>
+              <div id="skill-rec" class="skill-rec hidden"></div></div>
             <div class="row between"><div class="side-title">Pipeline de skills <span id="pipe-count" class="muted"></span></div><input id="skill-filter" placeholder="Filtrar…" /></div>
             <div id="pipeline" class="pipeline"></div>
-            <div class="actions"><button class="primary" id="gen-run">✨ Generar con Claude</button></div>
+            <div class="actions"><button class="primary" id="gen-run">✨ Generar con IA</button></div>
           </div>
 
           <div class="tab hidden" id="tab-render">
@@ -154,6 +166,27 @@
             <div class="side-title">Salidas</div>
             <ul id="renders" class="renders"></ul>
             <video id="video" controls class="hidden"></video>
+          </div>
+
+          <div class="tab hidden" id="tab-publish">
+            <label>Video<select id="pub-video"></select></label>
+            <div class="side-title">Redes</div>
+            <div id="pub-nets" class="pub-nets"></div>
+            <div class="side-title">Skills que guían los textos <span class="muted tiny">además de publicar-redes, que siempre se usa (máx. 4)</span></div>
+            <div id="pub-skills" class="pub-nets"></div>
+            <label>Indicaciones (opcional)<input id="pub-idea" placeholder="Ej.: invita a comentar su experiencia" /></label>
+            <div class="actions wrap"><button class="primary" id="pub-prepare">🤖 Preparar todo</button><span class="muted tiny">Renderiza en calidad final si no hay video y escribe los textos. No publica.</span></div>
+            <div id="pub-posts"></div>
+            <div class="grid2">
+              <label>Visibilidad en YouTube<select id="pub-privacy"><option value="public">Público</option><option value="unlisted">Oculto (con enlace)</option><option value="private">Privado</option></select></label>
+              <label>Facebook<select id="pub-fb"><option value="">Publicar</option><option value="draft">Guardar como borrador</option></select></label>
+            </div>
+            <label class="inline"><input type="checkbox" id="pub-ai" checked /> Declarar que contiene contenido generado con IA</label>
+            <label class="inline"><input type="checkbox" id="pub-kids" /> YouTube: hecho para niños</label>
+            <p class="muted tiny">Instagram siempre publica en público: su API no tiene borradores.</p>
+            <div class="actions"><button class="primary" id="pub-run">🚀 Publicar ahora</button></div>
+            <div class="side-title">Historial</div>
+            <ul id="pub-history" class="renders"></ul>
           </div>
 
           <div class="tab hidden" id="tab-tools">
@@ -182,7 +215,6 @@
               </div>
               <div class="row"><button class="primary" id="edit-run">✨ Aplicar edición</button><span class="muted tiny">Crea un archivo nuevo; el render original no se toca.</span></div>
             </div>
-            <div class="tool"><b>Narración con voz</b> <span class="muted tiny">lee hook + guion + CTA con las voces de Configuración › Voz y mezcla el audio en una copia del render</span><div class="row"><button class="primary" id="narrate-run">🎙 Narrar el render</button></div></div>
             <div class="tool"><b>Reencuadre 16:9 → formato del proyecto</b><div class="row"><button class="ghost" id="pick-reframe">Elegir video…</button></div></div>
           </div>
         </div>
@@ -255,6 +287,113 @@
         <button class="ghost" id="voice-test">🔊 Probar voz</button>
       </div>
       <label>Texto de prueba<input id="voice-test-text" value="Hola, esta es una prueba de voz de ReelForge." /></label>
+    </section>
+    <section id="view-llm" class="view hidden">
+      <h1>Configuración · IA generativa</h1>
+      <p class="muted">Por defecto, los textos y el reel se generan con Claude Code. También puedes usar un servidor compatible con la API de OpenAI, como FreeLLMAPI (en tu equipo o en un servidor propio): escribe su dirección y su clave. La clave se guarda solo en <code>llm.json</code> de ReelForge.</p>
+      <label>Motor<select id="llm-provider"></select></label>
+      <label>Dirección del servidor (URL base)<input id="llm-url" placeholder="http://IP_DEL_SERVIDOR:3001/v1" /></label>
+      <label>Clave de la API<input id="llm-key" type="password" placeholder="freellmapi-… (vacío = conservar la guardada)" /></label>
+      <label>Modelo<input id="llm-model" placeholder="auto" /></label>
+      <div class="row">
+        <button class="primary" id="llm-save">💾 Guardar</button>
+        <button class="ghost" id="llm-test">🔌 Probar conexión</button>
+      </div>
+      <p class="muted tiny" id="llm-note"></p>
+      <p class="muted tiny" id="llm-claude-note"></p>
+    </section>
+    <section id="view-social" class="view hidden">
+      <h1>Configuración · Redes</h1>
+      <p class="muted">Conecta tus cuentas con las APIs oficiales. Los permisos se guardan cifrados con tu usuario de Windows y solo se envían a Google y a Meta.</p>
+      <div class="card"><h3>YouTube</h3><p id="yt-status" class="tiny"></p>
+        <p class="muted tiny">En <a href="https://console.cloud.google.com/" target="_blank">Google Cloud</a>: crea un proyecto, activa "YouTube Data API v3", configura la pantalla de consentimiento y crea un cliente OAuth de tipo "App de escritorio". En modo "Testing" el permiso caduca cada 7 días.</p>
+        <label>ID de cliente<input id="yt-id" placeholder="….apps.googleusercontent.com" /></label>
+        <label>Secreto de cliente<input id="yt-secret" type="password" placeholder="vacío = conservar el guardado" /></label>
+        <div class="row"><button class="primary" id="yt-connect">Conectar YouTube</button><button class="ghost" id="yt-off">Desconectar</button></div></div>
+      <div class="card"><h3>Instagram y Facebook</h3><p id="meta-status" class="tiny"></p>
+        <p class="muted tiny">Necesitas una Página de Facebook y, para Instagram, una cuenta profesional vinculada a ella. En <a href="https://developers.facebook.com/tools/explorer/" target="_blank">Meta for Developers</a> crea una app y genera un token de usuario con: pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish.</p>
+        <label>Token de usuario<input id="meta-token" type="password" /></label>
+        <div class="grid2"><label>ID de la app<input id="meta-app" /></label><label>Clave secreta de la app<input id="meta-secret" type="password" /></label></div>
+        <p class="muted tiny">El ID y la clave sirven para alargar el permiso; sin ellos caduca pronto. Solo se guardan los tokens de tus Páginas.</p>
+        <div class="row"><button class="primary" id="meta-connect">Conectar Meta</button><button class="ghost" id="meta-off">Desconectar</button></div>
+        <label id="meta-page-wrap">Página donde publicar<select id="meta-page"></select></label></div>
+    </section>
+    <section id="view-bot" class="view hidden">
+      <div class="row between"><h1>🤖 Bot de Shorts</h1><div class="row"><span id="bot-busy" class="badge"></span><button class="primary" id="bot-run">▶ Crear un Short ahora</button></div></div>
+      <div id="bot-power" class="card bot-power off"><div class="row between">
+        <div><b id="bot-power-title">Bot en pausa</b><div id="bot-watch" class="tiny muted"></div></div>
+        <button id="bot-active" class="power-btn" title="Mientras la app esté abierta, el bot crea, publica lo programado y un vigilante lo revisa cada 2 min.">⏻ Activar bot</button>
+      </div></div>
+      <p class="muted">Crea la idea, escribe el guion, anima, renderiza con voz, revisa la calidad (formato, volumen, negros, congelados, texto en pantalla y una crítica de la IA), escribe los textos y lo sube a YouTube como Short. Aprende de las vistas de los que ya publicó.</p>
+      <div class="card"><h3>Canal</h3>
+        <label>¿De qué trata el canal?<textarea id="bot-niche" rows="2" placeholder="Ej.: ciencia explicada en 30 segundos: descubrimientos recientes de medicina, biología, física e IA"></textarea></label>
+        <div class="grid2"><label>Público<input id="bot-audience" placeholder="Ej.: curiosos de 18 a 35 años" /></label>
+          <label>Copiar el estilo de este proyecto<select id="bot-template"></select></label></div>
+        <label>Temas en cola (uno por línea; el bot usa el primero que aún no hizo, y si no hay, elige él)<textarea id="bot-topics" rows="3"></textarea></label>
+      </div>
+      <div class="card guide-card"><div class="row between"><h3>🧭 Guía IA</h3><span id="g-badge" class="badge no"></span></div>
+        <p class="tiny muted">Analiza tu canal de YouTube y los canales de referencia, aplica las skills de hooks virales y de estrategia, y propone reels con fecha y hora. Los que apruebes, el bot los crea uno por uno (guion, animación, voz, control de calidad, textos) y los deja programados.</p>
+        <div class="grid2">
+          <label>Canales de referencia (uno por línea: @usuario, ID UC… o enlace)<textarea id="g-refs" rows="2" placeholder="@kurzgesagt_es&#10;@QuantumFracture"></textarea></label>
+          <label>Reglas de estilo del canal (la IA las aplica en cada reel)<textarea id="g-style" rows="2" placeholder="Ej.: todo centrado; animaciones con metáforas visuales originales; cierre: suscríbete para más ciencia viral; fuente fiable en pantalla sin leerla"></textarea></label>
+        </div>
+        <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
+          <label>Reels a proponer<input id="g-count" type="number" min="1" max="7" style="width:90px" /></label>
+          <label>Horas de publicación<input id="g-slots" placeholder="13,19" style="width:110px" /></label>
+          <button class="primary" id="g-generate">✨ Generar con IA</button>
+          <button class="ghost" id="g-accept">📥 Crear y poner en cola los seleccionados</button>
+          <button class="ghost small" id="g-clear">Limpiar propuestas</button>
+        </div>
+        <p id="g-analysis" class="tiny guide-analysis"></p>
+        <div id="g-plan"></div>
+      </div>
+      <div class="card"><h3>Calidad y publicación</h3>
+        <div class="grid2">
+          <label>Duración (s)<input id="bot-duration" type="number" min="10" max="60" /></label>
+          <label>Puntuación mínima para publicar (0–100)<input id="bot-min" type="number" min="0" max="100" /></label>
+          <label>Visibilidad en YouTube<select id="bot-privacy"><option value="private">Privado</option><option value="unlisted">Oculto</option><option value="public">Público</option></select></label>
+          <label>Reintentos si la puntuación es baja<input id="bot-retries" type="number" min="0" max="2" /></label>
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
+          <label class="chip-check"><input type="checkbox" id="bot-net-youtube" /> YouTube Shorts</label>
+          <label class="chip-check"><input type="checkbox" id="bot-net-instagram" /> Instagram Reels</label>
+          <label class="chip-check"><input type="checkbox" id="bot-net-facebook" /> Facebook Reels</label>
+          <label class="chip-check"><input type="checkbox" id="bot-approval" /> Pedirme aprobación antes de subir</label>
+          <label class="chip-check"><input type="checkbox" id="bot-ai" /> Marcar como hecho con IA</label>
+          <label class="chip-check" title="La voz se graba antes de animar y la animación se sincroniza con ella. Sin créditos de ElevenLabs, el bot espera en vez de usar otra voz."><input type="checkbox" id="bot-voicestrict" /> Solo voz de ElevenLabs</label>
+        </div>
+        <p id="bot-acc" class="tiny muted"></p>
+      </div>
+      <div class="card"><h3>Automático</h3>
+        <div class="row" style="flex-wrap:wrap;gap:12px;align-items:end">
+          <label class="chip-check"><input type="checkbox" id="bot-auto" /> Crear Shorts solo</label>
+          <label>Cada (horas)<input id="bot-every" type="number" min="1" max="168" style="width:90px" /></label>
+          <label>Máximo al día<input id="bot-max" type="number" min="1" max="6" style="width:90px" /></label>
+          <span id="bot-next" class="tiny muted"></span>
+        </div>
+        <p class="tiny muted">Funciona mientras ReelForge está abierto. Con la aprobación activada, el bot prepara los videos y espera a que pulses Publicar.</p>
+        <div class="row"><button class="primary" id="bot-save">Guardar</button><button class="ghost" id="bot-stats">↻ Actualizar vistas de YouTube</button></div>
+      </div>
+      <div class="card"><div class="row between"><h3>📅 Cola de publicación</h3><span id="q-badge" class="badge no"></span></div>
+        <p class="tiny muted">Publica un Short a la vez. Mide sus vistas cada 30 min; cuando ya pasó su pico de audiencia lo evalúa y sube el siguiente en la hora de más tráfico (la aprende de los resultados).</p>
+        <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <label class="chip-check"><input type="checkbox" id="q-on" /> Cola activa</label>
+          <label>Visibilidad<select id="q-privacy"><option value="public">Público</option><option value="unlisted">Oculto</option><option value="private">Privado</option></select></label>
+          <label>Horas de tráfico<input id="q-hours" placeholder="18-22" style="width:90px" /></label>
+          <label>Medir al menos (h)<input id="q-min" type="number" min="1" max="72" style="width:80px" /></label>
+          <label>Máximo (h)<input id="q-max" type="number" min="6" max="336" style="width:80px" /></label>
+          <label>Pico pasado si cae a (%)<input id="q-drop" type="number" min="5" max="90" style="width:80px" /></label>
+          <button class="primary small" id="q-save">Guardar</button><button class="ghost small" id="q-check">↻ Revisar ahora</button>
+        </div>
+        <p id="q-note" class="tiny" style="margin-top:8px"></p>
+        <div class="row" style="gap:6px;margin-top:6px"><select id="q-add-sel" style="min-width:280px"></select><button class="ghost small" id="q-add">＋ Agregar a la cola</button></div>
+        <div id="q-list" style="margin-top:8px"></div>
+        <h4 style="margin:14px 0 4px">🗓 Programados a fecha y hora</h4>
+        <p class="tiny muted" style="margin:0 0 6px">Se publican solos a la hora indicada (con la app abierta), aparte de la cola por audiencia. Al publicarse se miden sus vistas 72 h.</p>
+        <div class="row" style="gap:6px"><select id="s-add-sel" style="min-width:240px"></select><input id="s-at" type="datetime-local"><button class="ghost small" id="s-add">＋ Programar</button></div>
+        <div id="s-list" style="margin-top:8px"></div>
+      </div>
+      <div class="card"><div class="row between"><h3>Videos del bot</h3><span id="bot-count" class="tiny muted"></span></div><div id="bot-runs"></div></div>
     </section>
     <section id="view-doctor" class="view hidden">
       <div class="row between"><h2>Doctor</h2><button class="primary" id="run-doctor">Revisar dependencias</button></div>

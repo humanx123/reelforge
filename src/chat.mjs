@@ -13,7 +13,7 @@ export const STAGES = [
   ['skills', 'Skills'],
   ['generar', 'Generar'],
 ];
-export const ACTION_TYPES = ['ask', 'suggest_skills', 'suggest_repo', 'script', 'generate', 'stage'];
+export const ACTION_TYPES = ['ask', 'suggest_skills', 'suggest_repo', 'script', 'generate', 'stage', 'publish'];
 
 const FENCE = '```';
 const ACTION_RE = /```rf-action[^\S\n]*\n([\s\S]*?)```/g;
@@ -52,6 +52,10 @@ Reglas:
 - Respuestas breves (máx. ~150 palabras fuera de los bloques de guion o investigación).
 - Nunca instales, clones ni ejecutes nada tú mismo: sólo sugiere con acciones; el usuario decide con un clic.
 - Usa exactamente los ids de skill del catálogo. No sugieras repos fuera del catálogo.
+- Si el usuario pregunta por skills en cualquier etapa, o el pipeline está vacío al llegar a "skills" o "generar",
+  responde con una acción "suggest_skills" (2 a 5 ids que se complementen) y explica en una línea qué aporta cada una.
+- El hook, el guion y el CTA se muestran en pantalla y la voz en off los lee palabra por palabra: escríbelos para
+  decirse en voz alta (sin emojis, hashtags ni acotaciones).
 - No edites archivos del proyecto: para cambiar el guion usa la acción "script".
 
 Protocolo de acciones: al FINAL de tu respuesta añade cero o más bloques así (JSON válido, uno por bloque):
@@ -65,6 +69,8 @@ Tipos disponibles:
 - {"type":"suggest_repo","repo":"<owner/name>","reason":"…"} — sólo repos del catálogo sin clonar.
 - {"type":"script","title":"…","hook":"…","script":"frase 1\\nfrase 2","cta":"…","duration":20}
 - {"type":"generate","mode":"enhance|rebuild|captions|custom","instructions":"…"}
+- {"type":"publish","networks":["youtube","instagram","facebook"],"idea":"enfoque del texto"} — sólo si el usuario quiere publicar un
+  reel ya renderizado: la app escribe los textos y abre la pestaña Publicar. Tú no publicas nada; el usuario revisa y confirma.
 
 Etapa actual: ${stage}
 
@@ -90,11 +96,11 @@ export function historyPreamble(messages = [], limit = 12) {
 }
 
 export function chatArgs({ message, system, sessionId, addDirs = [], model } = {}) {
-  const args = [...MODEL_ARGS, '-p', message, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+  const base = model ? MODEL_ARGS.map((a, i) => (MODEL_ARGS[i - 1] === '--model' ? model : a)) : MODEL_ARGS;
+  const args = [...base, '-p', message, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--append-system-prompt', system, '--allowedTools', 'WebSearch', 'WebFetch', 'Read', 'Glob', 'Grep'];
   if (sessionId) args.push('--resume', sessionId);
   for (const d of addDirs) args.push('--add-dir', d);
-  if (model) args.push('--model', model);
   return args;
 }
 

@@ -48,6 +48,12 @@ export function exportArgs(input, output, platform = 'instagram') {
     '-r', '30', '-c:a', 'aac', '-b:a', '192k', '-ar', String(p.ar), '-movflags', '+faststart', output];
 }
 
+// What the networks ask for: H.264 4:2:0 with AAC 48 kHz stereo in an mp4. The picture is only re-encoded if needed.
+export function publishArgs(input, output, { copyVideo = true, hasAudio = true } = {}) {
+  return ['-y', '-i', input, '-map', '0:v:0', ...(hasAudio ? ['-map', '0:a:0', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : []),
+    ...(copyVideo ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p']), '-movflags', '+faststart', output];
+}
+
 export function concatList(files) {
   return files.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n') + '\n';
 }
@@ -86,7 +92,24 @@ export function editArgs(input, output, { image, imgX = 0.5, imgY = 0.5, imgWidt
   return args;
 }
 
-// Mixes a narration track into a finished video. The video keeps its picture; the voice replaces the audio.
-export function narrateArgs(video, audio, output) {
-  return ['-y', '-i', video, '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', output];
+// Mixes a narration into a finished video. Picture and length stay as they are; the video's own music and effects
+// are kept and go down while the voice speaks.
+// `soundtrack` (music and effects already made to fit the voice) is laid under it at its own level.
+export function narrateArgs(video, audio, output, { hasAudio = false, duration, soundtrack = null } = {}) {
+  const fmt = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
+  const voice = `[1:a]loudnorm=I=-16:TP=-1.5,${fmt},apad`;
+  const st = soundtrack ? `;[2:a]${fmt},volume=0.9,apad[st]` : '';
+  const mixed = (inputs, n) => soundtrack ? `${inputs}[st]amix=inputs=${n + 1}:normalize=0,alimiter=limit=0.85:level=0[a]` : `${inputs}amix=inputs=${n}:normalize=0,alimiter=limit=0.85:level=0[a]`;
+  const filter = hasAudio
+    ? `${voice},asplit[voice][key];[0:a]${fmt},apad[bed];[bed][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=350[low]${st};${mixed('[low][voice]', 2)}`
+    : soundtrack ? `${voice}[voice]${st};${mixed('[voice]', 1)}` : `${voice}[a]`;
+  return ['-y', '-i', video, '-i', audio, ...(soundtrack ? ['-i', soundtrack] : []), '-filter_complex', filter, '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+    ...(duration ? ['-t', String(duration)] : ['-shortest']), output];
+}
+
+// True when the composition already carries its own narration (<audio id="vo">, assets/voz.mp3...), so it is not added twice.
+export function hasOwnVoice(html) {
+  const tags = html.replace(/<!--[\s\S]*?-->/g, '').match(/<audio\b[^>]*>/gi) || [];
+  return tags.some((t) => [...t.matchAll(/\s(?:id|src)\s*=\s*["']([^"']*)["']/gi)]
+    .some((m) => /^(vo|voz|voice|voiceover|narration|narracion|narrador)(?![a-z])/i.test(m[1].split('/').pop())));
 }

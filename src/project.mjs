@@ -179,7 +179,7 @@ export function renderIndexHtml(meta) {
 ${bodyClips}
       <section id="cta" data-hf-id="cta" class="clip scene" data-start="${t.cta.start}" data-duration="${t.cta.duration}" data-track-index="2">
         <h2 id="cta-text" data-hf-id="cta-text">${esc(meta.cta || 'Síguenos para más')}</h2>
-        <div id="cta-pill" data-hf-id="cta-pill">${esc(meta.handle || '@tucuenta')}</div>
+        <div id="cta-pill" data-hf-id="cta-pill">${esc(meta.handle || '')}</div>
       </section>
 ${endLogo}      <div id="progress" data-hf-id="progress" class="clip" data-start="0" data-duration="${meta.duration}" data-track-index="3"></div>
     </div>
@@ -214,7 +214,7 @@ export function defaultMeta(partial = {}) {
     hook: '',
     script: '',
     cta: 'Síguenos para más',
-    handle: '@tucuenta',
+    handle: '',
     preset,
     theme: 'noche',
     style: 'limpio',
@@ -302,3 +302,19 @@ Reglas:
 - Verifica con \`hyperframes lint\` y \`hyperframes check\` antes de terminar.
 - reelforge.json guarda título, hook, guion, preset y pipeline de skills: mantenlo al día si cambias el texto.
 `;
+
+// The channel's account goes on the closing frames of every reel. Placeholders are replaced; an empty slot meant
+// for the account is filled; when the composition has neither, a centred line is added for the last seconds.
+export function ensureHandle(html, handle, duration = 30) {
+  const h = String(handle || '').trim();
+  let out = html.replace(/@(tu_?cuenta|tuusuario|tu_?usuario|usuario|handle)\b/gi, h);
+  if (!h || out.includes(h)) return out;
+  const slot = /(<(div|p|span|h\d)\b[^>]*\bid="[^"]*handle[^"]*"[^>]*>)\s*(<\/\2>)/i;
+  if (slot.test(out)) return out.replace(slot, `$1${h}$3`);
+  const from = Math.max(0, duration - 4);
+  const line = `<div id="rf-handle" class="clip" data-start="${from}" data-duration="${(duration - from).toFixed(2)}" data-track-index="99" `
+    + `style="position:absolute;left:0;right:0;bottom:250px;text-align:center;font:800 54px/1.2 system-ui,sans-serif;color:#fff;`
+    + `text-shadow:0 0 18px rgba(0,0,0,.85),0 2px 4px rgba(0,0,0,.9);z-index:99">${h}</div>`;
+  const root = /(<div\b[^>]*data-composition-id="[^"]*"[^>]*>)/i;
+  return root.test(out) ? out.replace(root, `$1\n      ${line}`) : out;
+}

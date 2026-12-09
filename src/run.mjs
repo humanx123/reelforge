@@ -7,6 +7,14 @@ import { QUIET_ENV } from './config.mjs';
 function childEnv(env) {
   const out = { ...process.env, ...QUIET_ENV };
   for (const k of Object.keys(out)) if (/^ANTHROPIC_.*MODEL$/.test(k) && out[k] === 'auto') delete out[k];
+  // Launched from inside a Claude Code session, the app inherits that session's gateway (ANTHROPIC_BASE_URL /
+  // ANTHROPIC_AUTH_TOKEN) and its CLAUDE_CODE_* vars. `claude` must use the user's own login instead, so those go.
+  if (out.CLAUDE_CODE_SESSION_ID || out.CLAUDE_CODE_ENTRYPOINT) {
+    for (const k of Object.keys(out)) if (/^CLAUDE_CODE_|^CLAUDECODE$/.test(k)) delete out[k];
+    delete out.ANTHROPIC_BASE_URL;
+    delete out.ANTHROPIC_AUTH_TOKEN;
+    for (const k of Object.keys(out)) if (/^ANTHROPIC_.*MODEL$/.test(k)) delete out[k];
+  }
   return out;
 }
 
@@ -48,4 +56,7 @@ export async function which(cmd) {
 // Explicit model for every `claude -p` call. The global settings export ANTHROPIC_MODEL=auto, which the CLI
 // rejects in print mode; a --model flag takes precedence over that env var.
 export const CLAUDE_MODEL = process.env.REELFORGE_CLAUDE_MODEL || 'claude-sonnet-5-5';
-export const MODEL_ARGS = ['--model', CLAUDE_MODEL];
+// The user-level settings may also route the CLI through a local gateway (ANTHROPIC_BASE_URL, e.g. FreeLLMAPI).
+// "Claude Code" in ReelForge means the user's own Claude login (FreeLLMAPI is its own provider), so user-level
+// settings are skipped.
+export const MODEL_ARGS = ['--model', CLAUDE_MODEL, '--setting-sources', 'project,local'];

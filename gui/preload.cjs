@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('rf', {
     ipcRenderer.on('task:end', (_e, p) => fn('end', p));
   },
   onChat: (fn) => ipcRenderer.on('chat:event', (_e, p) => fn(p)),
+  onBot: (fn) => ipcRenderer.on('bot:changed', (_e, p) => fn(p)),
 });

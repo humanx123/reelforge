@@ -111,7 +111,8 @@ test('hyperframes y remotion: argumentos', () => {
 test('generate: prompt, argumentos de claude y eventos stream-json', () => {
   const skills = loadCatalog()[0].skills.slice(0, 1);
   const args = claudeArgs('hola', skills);
-  assert.equal(args[1], 'hola');
+  assert.equal(args[args.indexOf('-p') + 1], 'hola');
+  assert.deepEqual(args.slice(args.indexOf('--setting-sources'), args.indexOf('--setting-sources') + 2), ['--setting-sources', 'project,local']);
   assert.ok(args.includes('--add-dir'));
   assert.ok(!args.includes('Bash'), 'Bash sin restringir no debe permitirse');
   assert.match(buildPrompt(defaultMeta({ title: 'X' }), skills), /SKILL\.md/);
