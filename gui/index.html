@@ -291,10 +291,29 @@
     <section id="view-llm" class="view hidden">
       <h1>Configuración · IA generativa</h1>
       <p class="muted">Por defecto, los textos y el reel se generan con Claude Code. También puedes usar un servidor compatible con la API de OpenAI, como FreeLLMAPI (en tu equipo o en un servidor propio): escribe su dirección y su clave. La clave se guarda solo en <code>llm.json</code> de ReelForge.</p>
+      <div id="fl-card" class="card fl-card">
+        <div class="row between"><div><b>⚡ FreeLLMAPI en este equipo</b><div id="fl-status" class="tiny muted">Revisando…</div></div></div>
+        <p class="muted tiny">Un clic lo descarga de su GitHub oficial (verificado con su huella SHA-256), lo instala solo para tu usuario, lo enciende y configura ReelForge con su dirección local (127.0.0.1) y su clave propia. Si está apagado cuando ReelForge lo necesita, se enciende solo.</p>
+        <div class="row">
+          <button class="primary" id="fl-setup">⚡ Instalar y configurar FreeLLMAPI</button>
+          <button class="ghost" id="fl-start">▶ Encender</button>
+          <button class="ghost" id="fl-dash">🌐 Abrir panel (claves de proveedores)</button>
+        </div>
+      </div>
       <label>Motor<select id="llm-provider"></select></label>
       <label>Dirección del servidor (URL base)<input id="llm-url" placeholder="http://IP_DEL_SERVIDOR:3001/v1" /></label>
       <label>Clave de la API<input id="llm-key" type="password" placeholder="freellmapi-… (vacío = conservar la guardada)" /></label>
-      <label>Modelo<input id="llm-model" placeholder="auto" /></label>
+      <label>Modelo<input id="llm-model" placeholder="auto  ·  o varios, el mejor primero: nemotron-3-ultra-550b, auto" /></label>
+      <div class="power-card">
+        <div class="row between"><h3>⚡ Potencia para los videos</h3><button class="ghost" id="llm-max" title="Elige los modelos más fuertes que tu servidor tiene disponibles y pone todo al máximo">⚡ Máxima potencia</button></div>
+        <div class="grid2">
+          <label>Cómo se arma la animación<select id="llm-engine"></select></label>
+          <label>Potencia<select id="llm-power"></select></label>
+          <label>Texto del cierre (botón final)<input id="llm-closer" placeholder="Suscríbete para más ciencia viral" /></label>
+          <label>Espera máxima por respuesta (s)<input id="llm-budget" type="number" min="45" max="600" step="15" /></label>
+        </div>
+        <p class="muted tiny">Escenas: la IA planea cada escena y ReelForge la dibuja con ilustraciones animadas, contadores, comparaciones y subtítulos sincronizados con la voz. Más potencia = más pasadas de revisión del director (tarda más, sale mejor). La espera máxima se aplica al iniciar FreeLLMAPI desde aquí.</p>
+      </div>
       <div class="row">
         <button class="primary" id="llm-save">💾 Guardar</button>
         <button class="ghost" id="llm-test">🔌 Probar conexión</button>
@@ -319,7 +338,7 @@
         <label id="meta-page-wrap">Página donde publicar<select id="meta-page"></select></label></div>
     </section>
     <section id="view-bot" class="view hidden">
-      <div class="row between"><h1>🤖 Bot de Shorts</h1><div class="row"><span id="bot-busy" class="badge"></span><button class="primary" id="bot-run">▶ Crear un Short ahora</button></div></div>
+      <div class="row between"><h1>🤖 Bot de Shorts</h1><div class="row"><span id="bot-busy" class="badge"></span><button class="ghost" id="bot-draft" title="Lo crea y revisa, pero no lo publica">📝 Crear borrador</button><button class="primary" id="bot-run">▶ Crear un Short ahora</button></div></div>
       <div id="bot-power" class="card bot-power off"><div class="row between">
         <div><b id="bot-power-title">Bot en pausa</b><div id="bot-watch" class="tiny muted"></div></div>
         <button id="bot-active" class="power-btn" title="Mientras la app esté abierta, el bot crea, publica lo programado y un vigilante lo revisa cada 2 min.">⏻ Activar bot</button>

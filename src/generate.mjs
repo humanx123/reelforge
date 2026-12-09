@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { HF_BIN, PRESETS } from './config.mjs';
 import { runStreaming, which } from './run.mjs';
 import { skillDir, repoDir } from './skills.mjs';
-import { askJson } from './llm.mjs';
+import { askJson, loadLlmConfig } from './llm.mjs';
+import * as SC from './scenes.mjs';
 import { splitScript } from './project.mjs';
 
 // The phrases that must be on screen word for word, because the voice-over reads exactly these.
@@ -169,10 +170,19 @@ ${html.slice(0, 14000)}
 Responde SOLO con un objeto JSON, sin texto antes ni después: {"index_html": "<!doctype html>…contenido completo…", "summary": "resumen corto en español"}`;
 }
 
-function validHtml(raw) {
-  const html = String(raw || '');
-  if (!/data-composition-id="main"/.test(html)) throw new Error('La respuesta no trae una composición válida (falta data-composition-id="main").');
-  return html;
+// Some models write a good page but forget the root attributes HyperFrames needs. When the page has a body,
+// the root's attributes (composition id, size, duration) are copied from the current composition onto the
+// first element of the body, instead of throwing the whole answer away.
+export function validHtml(raw, current = '') {
+  let html = String(raw || '').trim().replace(/^```(?:html)?\s*|```\s*$/g, '');
+  if (/data-composition-id="main"/.test(html)) return html;
+  const root = (current.match(/<\w+\b[^>]*data-composition-id="main"[^>]*>/) || [])[0] || '';
+  const attr = (n, d) => (root.match(new RegExp(`\\b${n}="([^"]*)"`)) || [])[1] || d;
+  const add = ` data-composition-id="main" data-start="0" data-duration="${attr('data-duration', '30')}" data-width="${attr('data-width', '1080')}" data-height="${attr('data-height', '1920')}"`;
+  const fixed = html.replace(/(<body\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*<(?:div|main|section)\b)([^>]*)>/i, (m, open, rest) =>
+    `${open}${rest.replace(/\sdata-(?:composition-id|start|duration|width|height)="[^"]*"/g, '')}${add}>`);
+  if (fixed === html) throw new Error('La respuesta no trae una composición válida (falta data-composition-id="main").');
+  return fixed;
 }
 
 // Mechanical fixes that need no model: media without a source (the voice is mixed in by ReelForge at render
@@ -233,17 +243,24 @@ export async function generateViaApi(dir, meta, opts = {}, onLine = () => {}) {
   const file = join(dir, 'index.html');
   const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
   onLine('→ Generando con el servidor de IA configurado…');
-  const data = await askJson(apiPrompt(meta, current, opts), { signal: opts.signal });
+  let data, html;
+  for (let i = 0; ; i++) {
+    data = await askJson(apiPrompt(meta, current, opts), { signal: opts.signal, log: onLine });
+    try { html = validHtml(data.index_html, current); break; } catch (e) {
+      if (i >= 1 || opts.signal?.aborted) throw e;
+      onLine(`⚠ ${e.message} Pidiendo otra versión…`);
+    }
+  }
   onLine(`✔ index.html escrito${data.summary ? `: ${String(data.summary).slice(0, 300)}` : ''}`);
-  let result = await writeAndVerify(file, dir, validHtml(data.index_html), meta, onLine, opts.signal);
+  let result = await writeAndVerify(file, dir, html, meta, onLine, opts.signal);
   let best = result;
   // Up to two repairs. Each one gets only the real errors; the version with fewest errors is kept.
   for (let i = 0; i < 2 && !result.ok; i++) {
     onLine(`↻ quedan ${result.count || 'algunos'} error(es): pidiendo una corrección al servidor de IA (intento ${i + 1}/2)…`);
     let fix;
     try {
-      fix = await askJson(repairPrompt(meta, best.html, best.problems || '(sin detalle)'), { signal: opts.signal });
-      result = await writeAndVerify(file, dir, validHtml(fix.index_html), meta, onLine, opts.signal);
+      fix = await askJson(repairPrompt(meta, best.html, best.problems || '(sin detalle)'), { signal: opts.signal, log: onLine });
+      result = await writeAndVerify(file, dir, validHtml(fix.index_html, best.html), meta, onLine, opts.signal);
     } catch (e) {
       onLine(`⚠ la corrección no sirvió: ${e.message}`);
       continue;
@@ -257,4 +274,30 @@ export async function generateViaApi(dir, meta, opts = {}, onLine = () => {}) {
   }
   onLine(best.ok ? '✔ lint y check pasan' : '⚠ lint/check no pasaron: revisa el log o vuelve a generar');
   return best.ok ? 0 : 1;
+}
+
+// Scene engine: the configured AI plans the storyboard (and reviews it, by power), ReelForge draws it.
+export async function generateScenes(dir, meta, opts = {}, onLine = () => {}) {
+  const cfg = loadLlmConfig();
+  const power = cfg.power;
+  const passes = { rapida: 0, alta: 1, maxima: 2 }[power] ?? 1;
+  onLine(`🎬 Motor de escenas · potencia ${power} · modelos: ${cfg.model}`);
+  const brief = String(opts.instructions || '').replace(/SINCRONÍA CON LA VOZ[\s\S]*$/, '').trim().slice(0, 2500);
+  let board = SC.normalizeBoard(await askJson(SC.storyboardPrompt(meta, { brief, power }), { signal: opts.signal, log: onLine }), meta);
+  onLine(`✔ storyboard: ${board.map((b) => b.kind).join(' · ')}`);
+  for (let i = 0; i < passes; i++) {
+    onLine(`🔎 Revisión de dirección ${i + 1}/${passes}…`);
+    try {
+      board = SC.normalizeBoard(await askJson(SC.reviewPrompt(meta, board), { signal: opts.signal, log: onLine }), meta);
+      onLine(`✔ revisado: ${board.map((b) => `${b.kind}/${b.icon}`).join(' · ')}`);
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+      onLine(`⚠ la revisión no respondió (${e.message.slice(0, 120)}); se queda el storyboard anterior.`);
+    }
+  }
+  const html = SC.renderScenes(meta, board, { closer: cfg.closer, power });
+  writeFileSync(join(dir, 'storyboard.json'), JSON.stringify({ power, board }, null, 2));
+  const r = await writeAndVerify(join(dir, 'index.html'), dir, html, meta, onLine, opts.signal);
+  onLine(r.ok ? '✔ lint y check pasan' : `⚠ lint/check: ${r.problems.slice(0, 300)}`);
+  return r.ok ? 0 : 1;
 }

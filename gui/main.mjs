@@ -20,8 +20,9 @@ const { PROJECTS_DIR, PRESETS, REPOS_DIR, CLAUDE_SKILLS_DIR, loadCatalog } = awa
 const P = await import('../src/project.mjs');
 const { HOOKS_FILE, loadHooks, placeholders, fillHook } = await import('../src/hooks.mjs');
 const { hfArgs } = await import('../src/render.mjs');
-const { MODES, generate, generateViaApi, missingPhrases, screenPhrases } = await import('../src/generate.mjs');
+const { MODES, generate, generateViaApi, generateScenes, missingPhrases, screenPhrases } = await import('../src/generate.mjs');
 const LLM = await import('../src/llm.mjs');
+const FL = await import('../src/freellm.mjs');
 const S = await import('../src/skills.mjs');
 const ff = await import('../src/ffmpeg.mjs');
 const VC = await import('../src/voice.mjs');
@@ -279,7 +280,7 @@ async function generateProject(dir, { mode = 'enhance', instructions = '', creat
   let copy = {};
   if (!keep) {
     for (let i = 0; i < 2; i++) {
-      copy = await LLM.askJson(copyPrompt(meta, instructions), { signal });
+      copy = await LLM.askJson(copyPrompt(meta, instructions), { signal, log });
       if (String(copy.hook || '').trim() || String(copy.script || '').trim()) break;
       log(`⚠ La respuesta no traía hook ni guion (claves: ${Object.keys(copy).join(', ') || 'ninguna'}). Reintentando…`);
     }
@@ -294,7 +295,8 @@ async function generateProject(dir, { mode = 'enhance', instructions = '', creat
   P.writeProject(dir, fresh);
   log(`✔ hook: ${fresh.hook}`);
   const opts = { mode, instructions: ST.styleBrief(fresh) + ST.creativityBrief(creativity) + instructions + timingBrief(fresh), signal };
-  if (LLM.loadLlmConfig().provider === 'openai') return generateViaApi(dir, fresh, opts, log);
+  const ai = LLM.loadLlmConfig();
+  if (ai.provider === 'openai') return ai.engine === 'libre' ? generateViaApi(dir, fresh, opts, log) : generateScenes(dir, fresh, opts, log);
   return generate(dir, fresh, skills, opts, log);
 }
 
@@ -378,7 +380,7 @@ async function analyzeVideo(dir, video, log, signal) {
   let review = null;
   try {
     log('🧠 La IA revisa hook, retención y claridad…');
-    review = await LLM.askJson(BOT.reviewPrompt(meta, BOT.factsText(info, measures)), { signal });
+    review = await LLM.askJson(BOT.reviewPrompt(meta, BOT.factsText(info, measures)), { signal, log });
   } catch (e) { log(`⚠ Sin revisión de la IA: ${e.message.slice(0, 160)}`); }
   const result = BOT.scoreVideo({ info, measures, lintErrors: lint, missing, review, maxSeconds: PRESETS[meta.preset]?.maxSeconds || 60, wantsAudio: meta.voiceOver?.enabled !== false });
   for (const c of result.checks) log(`${c.ok ? '✔' : c.critical ? '✖' : '⚠'} ${c.label}${c.detail ? ` · ${c.detail}` : ''}`);
@@ -402,7 +404,7 @@ async function botPipeline(run, settings, log, signal) {
     const runs = BOT.listRuns();
     const recent = runs.filter((r) => r.title && r.id !== run.id).slice(0, 25).map((r) => r.title);
     const base = botBase(settings);
-    const idea = await LLM.askJson(BOT.ideaPrompt(settings, { topic: run.topic, source: run.source, recent, learned: BOT.insights(runs), handle: base.handle, extra: run.brief || '' }), { signal });
+    const idea = await LLM.askJson(BOT.ideaPrompt(settings, { topic: run.topic, source: run.source, recent, learned: BOT.insights(runs), handle: base.handle, extra: run.brief || '' }), { signal, log });
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const lines = (Array.isArray(idea.script) ? idea.script : String(idea.script || '').split(/\n+/)).map(clean).filter(Boolean);
     if (!clean(idea.hook) || !lines.length) throw new Error('La IA no devolvió hook y guion para la idea.');
@@ -448,6 +450,12 @@ async function botPipeline(run, settings, log, signal) {
     const posts = await handlers['publish:write'](dir, { networks: settings.networks, idea: run.reference ? `Incluye en la descripción la fuente: ${run.reference}` : '' });
     if (posts.youtube) posts.youtube = BOT.shortsPost(posts.youtube);
     PUB.savePosts(dir, posts);
+    if (run.draft) {
+      // Draft: built and checked, never published on its own.
+      step('borrador · esperando aprobación', { status: 'ready' });
+      log('📝 Borrador listo: no se publica. Revísalo en 🤖 Bot y pulsa Publicar solo si te gusta.');
+      return 0;
+    }
     if (run.toQueue || (settings.queue.enabled && !run.scheduleAt)) {
       // Into the synced queue: it goes up when the previous Short has passed its peak, in the hours that did best.
       const all = BOT.listRuns();
@@ -502,14 +510,14 @@ async function botPublish(id, log, signal) {
   return ok.length && ok.length === res.length ? 0 : 1;
 }
 
-function startBot({ topic = '', source = '', reference = '', auto = false, brief = '', styleRules = '', scheduleAt = '', guideId = '', title = '', toQueue = false } = {}) {
+function startBot({ topic = '', source = '', reference = '', auto = false, brief = '', styleRules = '', scheduleAt = '', guideId = '', title = '', toQueue = false, draft = false } = {}) {
   if (botTask != null) throw new Error('El bot ya está trabajando en un video.');
   const settings = BOT.loadSettings();
   if (!settings.niche.trim()) throw new Error('Escribe de qué trata el canal en 🤖 Bot.');
   const t = String(topic).trim() || BOT.nextTopic(settings, BOT.listRuns());
   const run = BOT.newRun(t, { auto, source: String(source).slice(0, 3000), reference: String(reference).slice(0, 400),
     ...(brief && { brief: String(brief).slice(0, 1500) }), ...(styleRules && { styleRules: String(styleRules).slice(0, 1500) }),
-    ...(scheduleAt && { scheduleAt }), ...(guideId && { guideId }), ...(title && { title }), ...(toQueue && { toQueue: true }) });
+    ...(scheduleAt && { scheduleAt }), ...(guideId && { guideId }), ...(title && { title }), ...(toQueue && { toQueue: true }), ...(draft && { draft: true }) });
   if (auto) BOT.setNextAt(Date.now() + settings.auto.everyHours * 3600e3);
   botTask = startTask(`🤖 Bot · ${t || 'tema libre'}`, async (log, signal) => {
     try { return await botPipeline(run, settings, log, signal); } finally { botTask = null; guideSync(); botSend(); }
@@ -612,7 +620,7 @@ async function guideGenerate(log, signal) {
   const runs = BOT.listRuns();
   const recent = [...new Set([...runs.map((r) => r.title), ...g.plan.map((x) => x.title)].filter(Boolean))].slice(0, 40);
   log('🧠 La IA aplica las skills de hooks y estrategia y arma el plan…');
-  const data = await LLM.askJson(BOT.guidePrompt(settings, g, { recent, learned: BOT.insights(runs), mine, refs: refs.join('\n\n'), skills: guideSkills() }), { signal });
+  const data = await LLM.askJson(BOT.guidePrompt(settings, g, { recent, learned: BOT.insights(runs), mine, refs: refs.join('\n\n'), skills: guideSkills() }), { signal, log });
   const items = (Array.isArray(data.items) ? data.items : []).filter((x) => x && (x.title || x.topic)).slice(0, g.count);
   if (!items.length) throw new Error('La IA no devolvió propuestas. Prueba otra vez.');
   const cur = BOT.loadGuide();
@@ -895,6 +903,40 @@ function botHandlers() {
     },
     'bot:guide:clear': () => { BOT.saveGuide({ plan: BOT.loadGuide().plan.filter((x) => ['todo', 'building'].includes(x.status)) }); botSend(); return true; },
     'bot:run': (opts) => startBot(opts || {}),
+    // Rebuilds the animation of a video the bot already made (same text and voice), renders and checks it again.
+    // It comes back as a draft: it is never published without your OK.
+    'bot:remake': (id) => {
+      const run0 = BOT.getRun(id);
+      if (!run0?.dir || !existsSync(run0.dir)) throw new Error('Ese video ya no tiene su proyecto.');
+      if (!['ready', 'failed', 'rejected'].includes(run0.status)) throw new Error('Sólo se rehacen borradores, fallidos o descartados.');
+      if (botTask != null) throw new Error('El bot ya está trabajando en un video.');
+      botTask = startTask(`🎬 Rehacer · ${run0.title || run0.topic}`, async (log, signal) => {
+        let run = BOT.saveRun({ ...run0, status: 'creating', step: 'rehaciendo animación', error: '', draft: true });
+        botSend();
+        try {
+          const dir = run.dir;
+          const meta = P.readProject(dir);
+          const vo = meta.voiceOver || {};
+          if (!vo.audio || vo.audioText !== String(vo.text || '').trim()) await recordVoice(dir, log, { pick: VC.preferredVoice() });
+          const g = await generateProject(dir, { mode: 'rebuild', instructions: run.reference ? `
+Al final muestra la referencia: ${run.reference}` : '' }, log, signal);
+          if (g !== 0) log('⚠ La animación terminó con avisos; se renderiza igual.');
+          run = BOT.saveRun({ ...run, step: 'render' }); botSend();
+          const r = await renderProject(dir, { quality: 'standard' }, log, signal);
+          if (r.code !== 0 || !r.video) throw new Error('El render falló.');
+          run = BOT.saveRun({ ...run, status: 'analyzing', step: 'análisis', video: basename(r.video) }); botSend();
+          const a = await analyzeVideo(dir, r.video, log, signal);
+          BOT.saveRun({ ...run, status: 'ready', step: 'borrador rehecho · esperando aprobación', score: a.score, checks: a.checks, notes: a.review?.notes || [], video: basename(r.video) });
+          log(`📝 Rehecho: ${a.score}/100. No se publica: revísalo y pulsa Publicar sólo si te gusta.`);
+          return 0;
+        } catch (e) {
+          if (!signal.aborted) BOT.saveRun({ ...BOT.getRun(id), status: 'failed', error: e.message.slice(0, 400) });
+          throw e;
+        } finally { botTask = null; botSend(); }
+      });
+      botSend();
+      return botTask;
+    },
     'bot:approve': (id) => {
       const run = BOT.getRun(id);
       if (!run || !['ready'].includes(run.status)) throw new Error('Ese video no está esperando aprobación.');
@@ -976,7 +1018,21 @@ const handlers = {
       cloned: S.isCloned(r.repo),
       skills: r.skills.map((s) => ({ id: s.id, name: s.name, category: s.category, labelEs: s.labelEs, installed: S.isInstalled(s) })),
     })),
-  'skills:describe': (id) => S.skillDescription(skillById(id)),
+  // ReelForge's own skills: built in, always on, nothing to clone or install.
+  'skills:own': () => {
+    const ai = LLM.loadLlmConfig();
+    const on = ai.provider === 'openai' && ai.engine === 'escenas';
+    return [
+      { id: 'own:escenas-freellmapi', name: 'escenas-freellmapi', labelEs: 'Escenas animadas con FreeLLMAPI', category: 'freellmapi',
+        state: on ? `activa · potencia ${ai.power}` : 'se activa con FreeLLMAPI + motor Escenas (🧠 IA)', on },
+      { id: 'own:publicar-redes', name: 'publicar-redes', labelEs: 'Textos para publicar en redes', category: 'publicar', state: 'activa', on: true },
+    ];
+  },
+  'skills:describe': (id) => {
+    const own = { 'own:escenas-freellmapi': 'escenas-freellmapi', 'own:publicar-redes': 'publicar-redes' }[id];
+    if (own) return readFileSync(join(APP_ROOT, 'src', 'skills-propias', own, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
+    return S.skillDescription(skillById(id));
+  },
   'skills:install': (id) => S.installSkill(skillById(id)),
   'skills:uninstall': (id) => (S.uninstallSkill(skillById(id)), true),
   'task:cancel': (id) => (tasks.get(id)?.abort(), true),
@@ -1143,9 +1199,26 @@ const handlers = {
       return bad ? 1 : 0;
     }),
   'run:doctor': () => startTask('Doctor', (log) => runDoctor(log)),
-  'llm:get': () => ({ ...LLM.maskedLlmConfig(), providers: LLM.LLM_PROVIDERS }),
+  'llm:get': () => ({ ...LLM.maskedLlmConfig(), providers: LLM.LLM_PROVIDERS, engines: LLM.ENGINES, powers: LLM.POWERS }),
+  'llm:max': async () => {
+    await FL.ensureLocal();
+    const cfg = LLM.loadLlmConfig();
+    if (cfg.provider !== 'openai') throw new Error('Elige primero FreeLLMAPI como motor y guarda.');
+    const model = await LLM.bestModels();
+    LLM.saveLlmConfig({ ...cfg, model, engine: 'escenas', power: 'maxima', budget: 300 });
+    return { model, budget: 300, restarted: false };
+  },
   'llm:save': (input) => { LLM.saveLlmConfig(input); return LLM.maskedLlmConfig(); },
-  'llm:test': () => LLM.testLlm().then((r) => r, (e) => ({ ok: false, detail: e.message })),
+  'llm:test': () => FL.ensureLocal().catch(() => {}).then(() => LLM.testLlm()).then((r) => r, (e) => ({ ok: false, detail: e.message })),
+  // FreeLLMAPI desktop app on this PC: status, one-click install + link, start, and its dashboard.
+  'fl:status': () => FL.flStatus(),
+  'fl:setup': () => startTask('FreeLLMAPI', async (log, signal) => {
+    try { const t = await FL.setup(log, signal); return t.ok ? 0 : 1; } catch (e) { log(`✖ ${e.message}`); return 1; }
+  }),
+  'fl:start': () => startTask('FreeLLMAPI', async (log) => {
+    try { const port = await FL.start(log); await FL.link(port); log('✔ FreeLLMAPI encendido y vinculado.'); return 0; } catch (e) { log(`✖ ${e.message}`); return 1; }
+  }),
+  'fl:dashboard': () => shell.openExternal(`http://127.0.0.1:${FL.flPort()}`),
   // Claude Code uses the login of the `claude` CLI on this PC; this reports whether that login exists.
   'llm:claude': async () => {
     const bin = await which('claude');
@@ -1269,6 +1342,8 @@ function chatSend(dir, text) {
       const route = LLM.claudeCliRoute();
       // The CLI retries a dead gateway for minutes; check FreeLLMAPI first so a stopped server fails right away.
       if (route.model) {
+        await FL.ensureLocal().catch(() => {});
+        Object.assign(route, LLM.claudeCliRoute());
         await LLM.testLlm().catch((e) => {
           throw new Error(`${route.label} no responde (${e.cause?.code || e.message}). Enciende FreeLLMAPI o elige Claude en Configuración › IA generativa.`);
         });

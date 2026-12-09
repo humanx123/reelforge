@@ -705,13 +705,22 @@ $('#pick-reframe').onclick = async () => {
 // ── skills view ──
 async function loadSkills() {
   state.skills = await call('skills:list');
+  state.ownSkills = await call('skills:own').catch(() => []);
   renderSkills();
 }
 $('#skills-search').oninput = () => renderSkills();
 function renderSkills() {
   const q = $('#skills-search').value.toLowerCase();
   const list = $('#skills-list');
-  list.replaceChildren(...state.skills.map((r) => {
+  const own = (state.ownSkills || []).filter((s) => !q || `${s.name} ${s.labelEs} ${s.category}`.toLowerCase().includes(q));
+  const ownBox = own.length ? h('div', { class: 'repo' },
+    h('div', { class: 'repo-head' }, h('b', {}, 'ReelForge · skills propias'), h('span', { class: 'badge ok' }, 'integradas')),
+    ...own.map((s) => h('div', { class: 'skill-row' },
+      h('span', { class: 'n' }, s.labelEs, ' ', h('span', { class: 'muted tiny' }, s.name)),
+      h('span', { class: 'c' }, s.category),
+      h('button', { class: 'ghost small', onclick: () => describeSkill(s) }, 'Info'),
+      h('span', { class: `badge ${s.on ? 'ok' : 'no'}` }, s.state)))) : null;
+  list.replaceChildren(...[ownBox].filter(Boolean), ...state.skills.map((r) => {
     const items = r.skills.filter((s) => !q || `${s.name} ${s.labelEs || ''} ${s.category || ''}`.toLowerCase().includes(q));
     if (q && !items.length) return null;
     const inst = r.skills.filter((s) => s.installed).length;
@@ -1498,6 +1507,7 @@ function renderBotRuns({ runs, busy, queue, guide }) {
       h('div', { class: 'row', style: 'margin-top:6px;gap:6px' },
         r.status === 'ready' ? h('button', { class: 'primary small', onclick: async () => { await task('bot:approve', r.id); } }, '⬆ Publicar') : null,
         r.status === 'ready' ? h('button', { class: 'ghost small', onclick: async () => { await call('bot:reject', r.id); } }, 'Descartar') : null,
+        r.dir && ['ready', 'failed', 'rejected'].includes(r.status) ? h('button', { class: 'ghost small', title: 'Rehace la animación con el motor y la potencia de 🧠 IA (mismo texto y voz). Queda como borrador.', onclick: () => task('bot:remake', r.id) }, '🎬 Rehacer animación') : null,
         r.dir ? h('button', { class: 'ghost small', onclick: () => openProject(r.dir) }, 'Abrir proyecto') : null,
         yt ? h('button', { class: 'ghost small', onclick: () => window.open(yt.url) }, 'Ver en YouTube') : null));
   }) : [h('p', { class: 'muted tiny' }, 'Aún no hay videos. Escribe de qué trata el canal y pulsa “Crear un Short ahora”.')]));
@@ -1512,6 +1522,7 @@ window.rf.onBot?.((d) => {
 });
 $('#bot-save').onclick = async () => { try { await call('bot:save', botForm()); toast('✔ Bot guardado'); initBot(); } catch (e) { fail(e); } };
 $('#bot-run').onclick = async () => { try { await call('bot:save', botForm()); task('bot:run', {}); } catch (e) { fail(e); } };
+$('#bot-draft').onclick = async () => { try { await call('bot:save', botForm()); task('bot:run', { draft: true }); } catch (e) { fail(e); } };
 $('#bot-stats').onclick = async () => { await task('bot:stats'); initBot(); };
 
 // ── boot ──
@@ -1600,7 +1611,12 @@ async function initLlm() {
   $('#llm-key').value = '';
   $('#llm-key').placeholder = cfg.hasKey ? `Guardada (${cfg.apiKey}) · escribe para cambiarla` : 'freellmapi-… (vacío = sin clave)';
   $('#llm-model').value = cfg.model;
+  fillSelect($('#llm-engine'), Object.entries(cfg.engines), cfg.engine);
+  fillSelect($('#llm-power'), Object.entries(cfg.powers), cfg.power);
+  $('#llm-closer').value = cfg.closer;
+  $('#llm-budget').value = cfg.budget;
   $('#llm-note').textContent = cfg.provider === 'claude' ? 'Motor actual: Claude Code.' : 'Motor actual: FreeLLMAPI (servidor compatible con OpenAI).';
+  renderFl();
   const cc = await call('llm:claude').catch(() => null);
   if (cc) {
     $('#llm-claude-note').textContent = !cc.installed
@@ -1612,11 +1628,38 @@ async function initLlm() {
 }
 $('#llm-save').onclick = async () => {
   try {
-    await call('llm:save', { provider: $('#llm-provider').value, baseUrl: $('#llm-url').value, apiKey: $('#llm-key').value, model: $('#llm-model').value });
+    await call('llm:save', { provider: $('#llm-provider').value, baseUrl: $('#llm-url').value, apiKey: $('#llm-key').value, model: $('#llm-model').value,
+      engine: $('#llm-engine').value, power: $('#llm-power').value, closer: $('#llm-closer').value, budget: $('#llm-budget').value });
     await initLlm();
     $('#llm-note').textContent = '✔ Configuración de IA guardada.';
   } catch (e) { $('#llm-note').textContent = `✖ ${e.message}`; }
 };
+$('#llm-max').onclick = async () => {
+  $('#llm-note').textContent = '⚡ Buscando los modelos más fuertes disponibles…';
+  try {
+    const r = await call('llm:max');
+    await initLlm();
+    $('#llm-note').textContent = `✔ Máxima potencia: ${r.model} · escenas · ${r.budget} s de espera.${r.restarted ? ' FreeLLMAPI se reinició con la nueva espera.' : ''}`;
+  } catch (e) { $('#llm-note').textContent = `✖ ${e.message}`; }
+};
+async function renderFl() {
+  const st = await call('fl:status').catch(() => null);
+  if (!st) return;
+  $('#fl-status').textContent = !st.installed
+    ? 'No está instalado.'
+    : `${st.running ? '🟢 Encendido' : '⚪ Apagado'} · ${st.baseUrl}${st.linked ? ' · vinculado con ReelForge ✔' : ' · aún no vinculado'}`;
+  $('#fl-setup').textContent = st.installed ? (st.linked ? '🔄 Volver a configurar' : '⚡ Configurar FreeLLMAPI') : '⚡ Instalar y configurar FreeLLMAPI';
+  $('#fl-start').disabled = !st.installed || st.running;
+  $('#fl-dash').disabled = !st.running;
+}
+const flTask = async (ch) => {
+  $('#fl-status').textContent = 'Trabajando… (mira el registro de abajo)';
+  const id = await call(ch);
+  state.taskEnd[id] = () => initLlm();
+};
+$('#fl-setup').onclick = () => flTask('fl:setup');
+$('#fl-start').onclick = () => flTask('fl:start');
+$('#fl-dash').onclick = () => call('fl:dashboard');
 $('#llm-test').onclick = async () => {
   $('#llm-note').textContent = 'Probando…';
   const r = await call('llm:test');

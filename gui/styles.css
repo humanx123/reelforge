@@ -229,3 +229,7 @@ label input, label select, label textarea { color: var(--text); font-size: 14px;
 .bot-power.on .power-btn:hover { border-color: #ff6b6b; color: #ff6b6b; }
 .bot-power.on #bot-power-title::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: var(--ok); animation: botpulse 1.6s ease-in-out infinite; }
 @keyframes botpulse { 50% { opacity: .25; } }
+
+.fl-card { margin-bottom: 14px; border-left: 3px solid #f5b83d; }
+.fl-card .row { gap: 8px; flex-wrap: wrap; }
+.power-card { margin: 14px 0; padding: 14px; border: 1px solid var(--line, #333); border-radius: 12px; } .power-card h3 { margin: 0; }

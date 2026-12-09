@@ -61,6 +61,21 @@ Ventana nativa (Electron) con todo lo de la TUI:
   - **Publicación programada**.
   - **Botón ⏻ Activar / ⏸ Pausar bot**: con la app abierta, el bot trabaja y publica solo. Windows no suspende la app, y un vigilante revisa cada 2 min que el ciclo siga vivo, cancela tareas colgadas y devuelve a su lugar las subidas que quedaron a medias.
 - **🎙 Voz**: ElevenLabs (rotación entre varias claves), Edge TTS o Kokoro local. Con `eleven_v3` cada frase lleva su emoción (curiosidad, asombro, seriedad, calidez), y la animación se sincroniza con la voz palabra por palabra.
+- **🧠 IA generativa**: Claude Code o FreeLLMAPI. El botón **⚡ Instalar y configurar FreeLLMAPI** hace todo solo:
+  - Descarga la app de escritorio desde su GitHub oficial y la verifica con su huella SHA-256.
+  - La instala para tu usuario y la enciende.
+  - Configura ReelForge con su dirección local (`127.0.0.1`) y su clave propia.
+  - Si está apagada cuando hace falta, ReelForge la enciende sola.
+  - **⚡ Potencia**:
+    - Elige cómo se arma la animación. **Escenas** es lo recomendado: la IA planea, ReelForge dibuja. **Libre** deja que la IA escriba todo el HTML.
+    - Fija la potencia: rápida, alta o máxima, según cuántas revisiones de dirección se hacen.
+    - Define el texto del botón final y la espera máxima por respuesta.
+    - **⚡ Máxima potencia** elige solo los modelos más fuertes que tu servidor tenga disponibles.
+  - **Skill propia `escenas-freellmapi`** (en 🧩 Skills › ReelForge · skills propias):
+    - Pide a la IA un storyboard por frase y lo dibuja con escenas de tipo hook, dato con contador, comparación con barras, lista, proceso, aviso de salud y cierre.
+    - Las escenas tienen ilustraciones que se trazan solas, subtítulos karaoke sincronizados con la voz y fondos en movimiento.
+    - Sus reglas de dirección están en `src/skills-propias/escenas-freellmapi/SKILL.md` y se pueden editar.
+- **🎬 Rehacer animación** (en 🤖 Bot): rehace un borrador, un video fallido o uno descartado con el motor actual. Conserva el mismo texto y la misma voz, y el video queda como borrador sin publicar.
 - **🔗 Redes**: conexión con YouTube y Meta. Los tokens se guardan cifrados con tu cuenta de Windows (DPAPI) en tu carpeta de usuario, nunca en el proyecto ni en el repo.
 
 ### CLI sin TUI
