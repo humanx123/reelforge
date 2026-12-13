@@ -23,6 +23,7 @@ const { hfArgs } = await import('../src/render.mjs');
 const { MODES, generate, generateViaApi, generateScenes, restyle, swapPrevious, missingPhrases, screenPhrases } = await import('../src/generate.mjs');
 const LLM = await import('../src/llm.mjs');
 const FL = await import('../src/freellm.mjs');
+const { DIRECT } = await import('../src/direct.mjs');
 const PL = await import('../src/phonelink.mjs');
 const VE = await import('../src/voiceenhance.mjs');
 const VT = await import('../src/voicetakes.mjs');
@@ -302,8 +303,8 @@ async function generateProject(dir, { mode = 'enhance', instructions = '', creat
   const opts = { mode, instructions: ST.styleBrief(fresh) + ST.creativityBrief(creativity) + instructions + timingBrief(fresh), signal };
   const ai = LLM.loadLlmConfig();
   const extra = ST.styleSkills(fresh, S.allSkills(), (s) => existsSync(join(S.skillDir(s), 'SKILL.md')));
-  if (extra.length && !(ai.provider === 'openai' && ai.engine !== 'libre')) log(`🎨 Estilo ${ST.STYLES[fresh.style].label}: sigue ${extra.map((s) => s.name).join(', ')}`);
-  if (ai.provider === 'openai') return ai.engine === 'libre' ? generateViaApi(dir, fresh, { ...opts, styleGuide: styleGuide(extra) }, log) : generateScenes(dir, fresh, opts, log);
+  if (extra.length && !(ai.provider !== 'claude' && ai.engine !== 'libre')) log(`🎨 Estilo ${ST.STYLES[fresh.style].label}: sigue ${extra.map((s) => s.name).join(', ')}`);
+  if (ai.provider !== 'claude') return ai.engine === 'libre' ? generateViaApi(dir, fresh, { ...opts, styleGuide: styleGuide(extra) }, log) : generateScenes(dir, fresh, opts, log);
   return generate(dir, fresh, [...skills, ...extra], opts, log);
 }
 
@@ -1031,10 +1032,10 @@ const handlers = {
   // ReelForge's own skills: built in, always on, nothing to clone or install.
   'skills:own': () => {
     const ai = LLM.loadLlmConfig();
-    const on = ai.provider === 'openai' && ai.engine === 'escenas';
+    const on = ai.provider !== 'claude' && ai.engine === 'escenas';
     return [
-      { id: 'own:escenas-freellmapi', name: 'escenas-freellmapi', labelEs: 'Escenas animadas con FreeLLMAPI', category: 'freellmapi',
-        state: on ? `activa · potencia ${ai.power}` : 'se activa con FreeLLMAPI + motor Escenas (🧠 IA)', on },
+      { id: 'own:escenas-freellmapi', name: 'escenas-freellmapi', labelEs: 'Escenas animadas con tu IA', category: 'freellmapi',
+        state: on ? `activa · potencia ${ai.power}` : 'se activa con FreeLLMAPI, Claude API o ChatGPT + motor Escenas (🧠 IA)', on },
       { id: 'own:voz-estudio', name: 'voz-estudio', labelEs: 'Estudio de voz con IA', category: 'voz', state: 'activa en 🎙 Voz', on: true },
       { id: 'own:publicar-redes', name: 'publicar-redes', labelEs: 'Textos para publicar en redes', category: 'publicar', state: 'activa', on: true },
     ];
@@ -1220,7 +1221,7 @@ const handlers = {
       return bad ? 1 : 0;
     }),
   'run:doctor': () => startTask('Doctor', (log) => runDoctor(log)),
-  'llm:get': () => ({ ...LLM.maskedLlmConfig(), providers: LLM.LLM_PROVIDERS, engines: LLM.ENGINES, powers: LLM.POWERS }),
+  'llm:get': () => ({ ...LLM.maskedLlmConfig(), providers: LLM.LLM_PROVIDERS, directInfo: Object.fromEntries(Object.entries(DIRECT).map(([id, d]) => [id, { label: d.label, hint: d.hint, models: d.models }])), engines: LLM.ENGINES, powers: LLM.POWERS }),
   'llm:max': async () => {
     await FL.ensureLocal();
     const cfg = LLM.loadLlmConfig();
@@ -1229,6 +1230,8 @@ const handlers = {
     LLM.saveLlmConfig({ ...cfg, model, engine: 'escenas', power: 'maxima', budget: 300 });
     return { model, budget: 300, restarted: false };
   },
+  'llm:direct-models': (id, key) => { if (!DIRECT[id]) throw new Error('Motor desconocido.'); return LLM.listDirect(id, key); },
+  'llm:direct-key-page': (id) => shell.openExternal(DIRECT[id].keyUrl),
   'llm:save': (input) => { LLM.saveLlmConfig(input); return LLM.maskedLlmConfig(); },
   'llm:test': () => FL.ensureLocal().catch(() => {}).then(() => LLM.testLlm()).then((r) => r, (e) => ({ ok: false, detail: e.message })),
   // FreeLLMAPI desktop app on this PC: status, one-click install + link, start, and its dashboard.
@@ -1392,7 +1395,7 @@ function chatSend(dir, text) {
       const bin = await claudePath();
       const route = LLM.claudeCliRoute();
       // The CLI retries a dead gateway for minutes; check FreeLLMAPI first so a stopped server fails right away.
-      if (route.model) {
+      if (route.model && !route.env.ANTHROPIC_API_KEY) {
         await FL.ensureLocal().catch(() => {});
         Object.assign(route, LLM.claudeCliRoute());
         await LLM.testLlm().catch((e) => {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { HF_BIN, PRESETS } from './config.mjs';
 import { runStreaming, which } from './run.mjs';
 import { skillDir, repoDir } from './skills.mjs';
-import { askJson, loadLlmConfig } from './llm.mjs';
+import { askJson, loadLlmConfig, modelLabel } from './llm.mjs';
 import * as SC from './scenes.mjs';
 import { splitScript } from './project.mjs';
 
@@ -312,7 +312,7 @@ export async function generateScenes(dir, meta, opts = {}, onLine = () => {}) {
   const cfg = loadLlmConfig();
   const power = cfg.power;
   const passes = { rapida: 0, alta: 1, maxima: 2 }[power] ?? 1;
-  onLine(`🎬 Motor de escenas · potencia ${power} · modelos: ${cfg.model}`);
+  onLine(`🎬 Motor de escenas · potencia ${power} · modelos: ${modelLabel(cfg)}`);
   const brief = String(opts.instructions || '').replace(/SINCRONÍA CON LA VOZ[\s\S]*$/, '').trim().slice(0, 2500);
   let board = SC.normalizeBoard(await askJson(SC.storyboardPrompt(meta, { brief, power }), { signal: opts.signal, log: onLine }), meta);
   onLine(`✔ storyboard: ${board.map((b) => b.kind).join(' · ')}`);

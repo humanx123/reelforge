@@ -5,13 +5,21 @@ import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { HOME } from './config.mjs';
 import { askClaudeJson, parseJsonObject } from './ai.mjs';
+import { DIRECT, isDirect, askDirect, directModels, keyProblem } from './direct.mjs';
 
 export const LLM_FILE = join(HOME, 'llm.json');
 export const LLM_PROVIDERS = {
-  claude: { label: 'Claude Code' },
-  openai: { label: 'FreeLLMAPI (API compatible con OpenAI)' },
+  claude: { label: 'Claude Code (tu suscripción de Claude)' },
+  openai: { label: 'FreeLLMAPI o tu propio servidor' },
+  anthropic: { label: 'Claude con clave API' },
+  chatgpt: { label: 'ChatGPT con clave API' },
 };
 const DEFAULTS = { provider: 'claude', baseUrl: 'http://127.0.0.1:3001/v1', apiKey: '', model: 'auto', engine: 'escenas', power: 'alta', closer: 'Suscríbete para más ciencia viral', budget: 150 };
+// Keys of the direct engines, kept apart from the server's so switching engines never loses or mixes them.
+const directRows = (d, prev = {}) => Object.fromEntries(Object.keys(DIRECT).map((id) => [id, {
+  apiKey: String(d?.[id]?.apiKey || '').trim() || prev[id]?.apiKey || '',
+  model: String(d?.[id]?.model || prev[id]?.model || DIRECT[id].models[0]?.[0] || '').trim(),
+}]));
 // How the AI server builds animations. "escenas": the AI plans the scenes and ReelForge draws them with its own
 // kit (reliable, rich). "libre": the AI writes the whole HTML (only good with very strong models).
 export const ENGINES = { escenas: 'Escenas (recomendado)', libre: 'Libre: la IA escribe todo el HTML' };
@@ -22,10 +30,11 @@ const pick = (v, list, d) => (Object.keys(list).includes(v) ? v : d);
 
 export function loadLlmConfig() {
   try {
-    if (!existsSync(LLM_FILE)) return { ...DEFAULTS };
+    if (!existsSync(LLM_FILE)) return { ...DEFAULTS, direct: directRows() };
     const c = JSON.parse(readFileSync(LLM_FILE, 'utf8'));
     return {
-      provider: c.provider === 'openai' ? 'openai' : 'claude',
+      provider: pick(c.provider, LLM_PROVIDERS, 'claude'),
+      direct: directRows(c.direct),
       baseUrl: normalizeBaseUrl(c.baseUrl),
       apiKey: String(c.apiKey || ''),
       model: String(c.model || DEFAULTS.model).trim(),
@@ -35,7 +44,7 @@ export function loadLlmConfig() {
       budget: Math.max(45, Math.min(600, Number(c.budget) || DEFAULTS.budget)),
     };
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, direct: directRows() };
   }
 }
 
@@ -50,7 +59,8 @@ export function normalizeBaseUrl(raw) {
 export function saveLlmConfig(input) {
   const prev = loadLlmConfig();
   const cfg = {
-    provider: input.provider === 'openai' ? 'openai' : 'claude',
+    provider: pick(input.provider, LLM_PROVIDERS, 'claude'),
+    direct: directRows(input.direct, prev.direct),
     baseUrl: normalizeBaseUrl(input.baseUrl),
     apiKey: String(input.apiKey || '').trim() || prev.apiKey,
     model: String(input.model || DEFAULTS.model).trim(),
@@ -59,6 +69,10 @@ export function saveLlmConfig(input) {
     closer: String(input.closer ?? prev.closer).trim().slice(0, 80),
     budget: Math.max(45, Math.min(600, Number(input.budget) || prev.budget)),
   };
+  if (isDirect(cfg.provider)) {
+    const bad = keyProblem(cfg.provider, cfg.direct[cfg.provider].apiKey);
+    if (bad) throw new Error(bad);
+  }
   if (!/^https?:\/\//.test(cfg.baseUrl)) throw new Error('La URL debe empezar con http:// o https:// (por ejemplo http://IP:3001/v1).');
   const tmp = LLM_FILE + '.tmp';
   writeFileSync(tmp, JSON.stringify(cfg, null, 2));
@@ -68,8 +82,16 @@ export function saveLlmConfig(input) {
 
 export function maskedLlmConfig() {
   const c = loadLlmConfig();
-  return { ...c, apiKey: c.apiKey ? `••••${c.apiKey.slice(-4)}` : '', hasKey: !!c.apiKey };
+  const mask = (k) => (k ? `••••${k.slice(-4)}` : '');
+  const direct = Object.fromEntries(Object.entries(c.direct).map(([id, d]) => [id, { model: d.model, apiKey: mask(d.apiKey), hasKey: !!d.apiKey }]));
+  return { ...c, direct, apiKey: mask(c.apiKey), hasKey: !!c.apiKey };
 }
+
+// Checks the key of a direct engine (the typed one, or the saved one) and lists its models.
+export const listDirect = (id, key) => directModels(id, String(key || '').trim() || loadLlmConfig().direct[id]?.apiKey);
+
+// What the progress log shows as the model in use.
+export const modelLabel = (cfg = loadLlmConfig()) => (isDirect(cfg.provider) ? cfg.direct[cfg.provider].model : cfg.model);
 
 function headers(cfg) {
   return { 'Content-Type': 'application/json', ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}) };
@@ -79,6 +101,14 @@ function headers(cfg) {
 export async function testLlm() {
   const cfg = loadLlmConfig();
   if (cfg.provider === 'claude') return { ok: true, detail: 'Usando Claude Code.' };
+  if (isDirect(cfg.provider)) {
+    const row = cfg.direct[cfg.provider];
+    const t = Date.now();
+    await directModels(cfg.provider, row.apiKey);
+    const text = await askDirect(cfg.provider, row, 'Responde sólo: OK', { signal: AbortSignal.timeout(60000), power: 'rapida' });
+    if (!text.trim()) throw new Error(`${DIRECT[cfg.provider].label} no devolvió texto.`);
+    return { ok: true, detail: `${DIRECT[cfg.provider].label} responde en ${((Date.now() - t) / 1000).toFixed(1)} s · ${row.model}` };
+  }
   const r = await fetch(`${cfg.baseUrl}/models`, { headers: headers(cfg), signal: AbortSignal.timeout(8000) });
   if (!r.ok) throw new Error(`El servidor respondió ${r.status}${r.status === 401 ? ' (revisa la clave)' : ''}.`);
   const j = await r.json().catch(() => null);
@@ -91,6 +121,10 @@ export async function testLlm() {
 // that server's Anthropic-compatible endpoint; with Claude selected, it gets nothing extra and uses the user's login.
 export function claudeCliRoute() {
   const cfg = loadLlmConfig();
+  if (cfg.provider === 'anthropic') {
+    return { env: { ANTHROPIC_API_KEY: cfg.direct.anthropic.apiKey, ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_BASE_URL: DIRECT.anthropic.base() }, model: cfg.direct.anthropic.model, label: 'Claude (tu clave API)' };
+  }
+  // ChatGPT cannot drive the `claude` CLI, so with it the chat still uses the user's Claude login.
   if (cfg.provider !== 'openai') return { env: {}, model: undefined, label: 'Claude' };
   return {
     env: {
@@ -118,15 +152,28 @@ const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 export async function completeText(prompt, { signal, log = () => {}, waits = RETRY_WAITS } = {}) {
   // The FreeLLMAPI desktop app on this PC is started on demand (and its key refreshed) if it is off.
-  await (await import('./freellm.mjs')).ensureLocal().catch(() => {});
+  const first = loadLlmConfig();
+  const direct = isDirect(first.provider) && DIRECT[first.provider];
+  if (!direct) await (await import('./freellm.mjs')).ensureLocal().catch(() => {});
   let lastErr;
   for (let attempt = 0; attempt <= waits.length; attempt++) {
     if (attempt) {
-      log(`  ↻ el servidor de IA está saturado (${lastErr.short}); reintento ${attempt}/${waits.length} en ${Math.round(waits[attempt - 1] / 1000)} s…`);
+      log(`  ↻ ${direct ? direct.label : 'el servidor de IA'} está saturado (${lastErr.short}); reintento ${attempt}/${waits.length} en ${Math.round(waits[attempt - 1] / 1000)} s…`);
       await new Promise((res, rej) => {
         const t = setTimeout(res, waits[attempt - 1]);
         signal?.addEventListener('abort', () => { clearTimeout(t); rej(signal.reason || new Error('cancelado')); }, { once: true });
       });
+    }
+    if (direct) {
+      try {
+        const text = await askDirect(first.provider, first.direct[first.provider], prompt, { signal, power: first.power });
+        if (text) return text;
+        lastErr = Object.assign(new Error(`${direct.label} no devolvió texto.`), { short: 'respuesta vacía' });
+      } catch (e) {
+        if (signal?.aborted || e.fatal) throw e;
+        lastErr = Object.assign(e, { short: e.short || 'error' });
+      }
+      continue;
     }
     const cfg = loadLlmConfig();
     const models = modelChain(cfg.model);
@@ -155,6 +202,7 @@ export async function completeText(prompt, { signal, log = () => {}, waits = RET
     lastErr = Object.assign(new Error(`El servidor de IA respondió ${r.status} (${model}): ${body}`), { short: `${r.status} en ${model}` });
     if (!RETRYABLE.has(r.status)) throw lastErr;
   }
+  if (direct) throw new Error(`${lastErr.message}. Espera un minuto y vuelve a intentarlo.`);
   throw new Error(`${lastErr.message}
 Los proveedores gratuitos de FreeLLMAPI están saturados. Agrega claves propias (Groq, Google Gemini, Cerebras…) en su panel › Keys para que responda rápido, o elige Claude en Configuración › IA generativa.`);
 }

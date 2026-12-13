@@ -1650,9 +1650,31 @@ $('#voice-save').onclick = async () => {
 $('#voice-test').onclick = () => task('voice:test', $('#voice-test-text').value);
 
 // Text generation engine: Claude Code or an OpenAI-compatible server (FreeLLMAPI, your own server).
+let llmCfg = null;
+const DIRECT_HELP = {
+  anthropic: 'Se paga por uso en platform.claude.com. La suscripción de Claude no incluye la clave API: si tienes suscripción, elige «Claude Code». La clave viaja sólo a Anthropic y se guarda en llm.json.',
+  chatgpt: 'Se paga por uso en platform.openai.com. ChatGPT Plus no incluye la clave API. La clave viaja sólo a OpenAI y se guarda en llm.json. El chat del proyecto sigue usando Claude Code.',
+};
+// Shows only the fields of the chosen engine.
+function renderLlmEngine() {
+  const id = $('#llm-provider').value, info = llmCfg.directInfo[id];
+  $('#llm-server').classList.toggle('hidden', id !== 'openai');
+  $('#llm-max').classList.toggle('hidden', id !== 'openai');
+  $('#llm-direct').classList.toggle('hidden', !info);
+  if (!info) return;
+  const row = llmCfg.direct[id];
+  $('#llm-direct-title').textContent = `Conectar ${info.label}`;
+  $('#llm-direct-help').textContent = DIRECT_HELP[id];
+  $('#llm-direct-key').value = '';
+  $('#llm-direct-key').placeholder = row.hasKey ? `Guardada (${row.apiKey}) · escribe para cambiarla` : info.hint;
+  const opts = info.models.slice();
+  if (row.model && !opts.some(([m]) => m === row.model)) opts.unshift([row.model, row.model]);
+  fillSelect($('#llm-direct-model'), opts.length ? opts : [['', 'Toca «Conectar» para ver tus modelos']], row.model);
+}
 async function initLlm() {
   const cfg = await call('llm:get');
   fillSelect($('#llm-provider'), Object.entries(cfg.providers).map(([k, v]) => [k, v.label]), cfg.provider);
+  llmCfg = cfg;
   $('#llm-url').value = cfg.baseUrl;
   $('#llm-key').value = '';
   $('#llm-key').placeholder = cfg.hasKey ? `Guardada (${cfg.apiKey}) · escribe para cambiarla` : 'freellmapi-… (vacío = sin clave)';
@@ -1661,7 +1683,8 @@ async function initLlm() {
   fillSelect($('#llm-power'), Object.entries(cfg.powers), cfg.power);
   $('#llm-closer').value = cfg.closer;
   $('#llm-budget').value = cfg.budget;
-  $('#llm-note').textContent = cfg.provider === 'claude' ? 'Motor actual: Claude Code.' : 'Motor actual: FreeLLMAPI (servidor compatible con OpenAI).';
+  $('#llm-note').textContent = `Motor actual: ${cfg.providers[cfg.provider].label}${cfg.direct[cfg.provider] ? ` · ${cfg.direct[cfg.provider].model}` : ''}.`;
+  renderLlmEngine();
   renderFl();
   const cc = await call('llm:claude').catch(() => null);
   if (cc) {
@@ -1672,12 +1695,31 @@ async function initLlm() {
         : 'Claude Code: sin sesión. Abre una terminal, ejecuta `claude` y sigue el inicio de sesión; después vuelve aquí.';
   }
 }
+const llmSettings = () => ({ baseUrl: $('#llm-url').value, apiKey: $('#llm-key').value, model: $('#llm-model').value,
+  engine: $('#llm-engine').value, power: $('#llm-power').value, closer: $('#llm-closer').value, budget: $('#llm-budget').value });
 $('#llm-save').onclick = async () => {
   try {
-    await call('llm:save', { provider: $('#llm-provider').value, baseUrl: $('#llm-url').value, apiKey: $('#llm-key').value, model: $('#llm-model').value,
-      engine: $('#llm-engine').value, power: $('#llm-power').value, closer: $('#llm-closer').value, budget: $('#llm-budget').value });
+    const id = $('#llm-provider').value;
+    const direct = llmCfg.directInfo[id] ? { [id]: { apiKey: $('#llm-direct-key').value, model: $('#llm-direct-model').value } } : {};
+    await call('llm:save', { ...llmSettings(), provider: id, direct });
     await initLlm();
     $('#llm-note').textContent = '✔ Configuración de IA guardada.';
+  } catch (e) { $('#llm-note').textContent = `✖ ${e.message}`; }
+};
+$('#llm-provider').onchange = renderLlmEngine;
+$('#llm-direct-get').onclick = () => call('llm:direct-key-page', $('#llm-provider').value);
+// Checks the key with the service, saves it and makes it the engine in use.
+$('#llm-direct-go').onclick = async () => {
+  const id = $('#llm-provider').value, apiKey = $('#llm-direct-key').value, info = llmCfg.directInfo[id];
+  $('#llm-note').textContent = `Conectando con ${info.label}…`;
+  try {
+    const models = await call('llm:direct-models', id, apiKey);
+    const keep = llmCfg.direct[id].model;
+    info.models = models;
+    await call('llm:save', { ...llmSettings(), provider: id, direct: { [id]: { apiKey, model: models.some(([m]) => m === keep) ? keep : models[0][0] } } });
+    await initLlm();
+    fillSelect($('#llm-direct-model'), models, llmCfg.direct[id].model);
+    $('#llm-note').textContent = `✔ ${info.label} conectado. Ya es el motor de tus textos y reels.`;
   } catch (e) { $('#llm-note').textContent = `✖ ${e.message}`; }
 };
 $('#llm-max').onclick = async () => {

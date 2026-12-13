@@ -2,6 +2,25 @@
 
 TUI de terminal para crear y editar videos animados verticales (Instagram Reels, YouTube Shorts, TikTok) al estilo de [openmotion](https://github.com/nexu-io/openmotion): la composición es HTML + GSAP, la renderiza [HyperFrames](https://hyperframes.heygen.com) a MP4, y Claude Code la genera o mejora usando un catálogo de 15 repos (openmotion + 14 repos de skills de video, 126 skills en total).
 
+## Instalar en Windows con un comando
+
+En PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/humanx123/reelforge/main/instalar.ps1 | iex
+```
+
+Descarga la última versión portable, comprueba su huella, la guarda en `ReelForge\app` dentro de tu carpeta de usuario y crea un acceso directo. Para actualizar, cierra ReelForge y repite el comando. Después abre **🧠 IA generativa** y elige tu motor:
+
+| Motor | Qué necesitas |
+|---|---|
+| Claude Code | Tu suscripción de Claude y Claude Code con la sesión iniciada |
+| FreeLLMAPI o tu propio servidor | El botón «Instalar y configurar», o la dirección de cualquier servidor compatible con OpenAI (Ollama, LM Studio…) |
+| Claude con clave API | Una clave de platform.claude.com. Se paga por uso, aparte de la suscripción |
+| ChatGPT con clave API | Una clave de platform.openai.com. Se paga por uso; ChatGPT Plus no la incluye |
+
+¿Android? [Descarga y guía con capturas](https://humanx123.github.io/reelforge-mobile/descargar/).
+
 ## Requisitos
 
 - Node.js ≥ 20, `git`, `ffmpeg` en el PATH
@@ -73,7 +92,9 @@ Ventana nativa (Electron) con todo lo de la TUI:
 - **🎨 54 estilos de animación** en 8 grupos, con vista previa en movimiento: cine, 3D, papel, dibujo a mano, cómic, píxel, retro, ciencia, datos y más.
   - Cada estilo define fondo, tipografía, ilustración, entradas y subtítulos, e indica a Claude qué skills del catálogo usar.
   - **⚡ Aplicar estilo ahora** redibuja el reel con las mismas escenas, sin gastar IA. **↩ Animación anterior** lo deshace.
-- **🧠 IA generativa**: Claude Code o FreeLLMAPI. El botón **⚡ Instalar y configurar FreeLLMAPI** hace todo solo:
+- **🧠 IA generativa**: Claude Code, FreeLLMAPI o tu propio servidor, Claude con clave API, o ChatGPT con clave API.
+  - Con clave API: pégala y toca **🔌 Conectar**. La app la comprueba, la guarda en `llm.json` de esta PC y muestra tus modelos. El chat del proyecto sigue usando Claude Code.
+- **FreeLLMAPI**: el botón **⚡ Instalar y configurar FreeLLMAPI** hace todo solo:
   - Descarga la app de escritorio desde su GitHub oficial y la verifica con su huella SHA-256.
   - La instala para tu usuario y la enciende.
   - Configura ReelForge con su dirección local (`127.0.0.1`) y su clave propia.

@@ -325,7 +325,7 @@
     </section>
     <section id="view-llm" class="view hidden">
       <h1>Configuración · IA generativa</h1>
-      <p class="muted">Por defecto, los textos y el reel se generan con Claude Code. También puedes usar un servidor compatible con la API de OpenAI, como FreeLLMAPI (en tu equipo o en un servidor propio): escribe su dirección y su clave. La clave se guarda solo en <code>llm.json</code> de ReelForge.</p>
+      <p class="muted">Elige en <b>Motor</b> quién escribe tus textos y planea tus reels: <b>Claude Code</b> con tu suscripción, <b>FreeLLMAPI</b> gratis en este equipo (o tu propio servidor), o <b>Claude</b> y <b>ChatGPT</b> directo con tu clave API. Las claves se guardan solo en este equipo.</p>
       <div id="fl-card" class="card fl-card">
         <div class="row between"><div><b>⚡ FreeLLMAPI en este equipo</b><div id="fl-status" class="tiny muted">Revisando…</div></div></div>
         <p class="muted tiny">Un clic lo descarga de su GitHub oficial (verificado con su huella SHA-256), lo instala solo para tu usuario, lo enciende y configura ReelForge con su dirección local (127.0.0.1) y su clave propia. Si está apagado cuando ReelForge lo necesita, se enciende solo.</p>
@@ -361,9 +361,18 @@
         </div>
       </div>
       <label>Motor<select id="llm-provider"></select></label>
+      <div id="llm-direct" class="card hidden">
+        <b id="llm-direct-title"></b>
+        <p class="muted tiny" id="llm-direct-help"></p>
+        <label>Clave API<input id="llm-direct-key" type="password" autocomplete="off" /></label>
+        <label>Modelo<select id="llm-direct-model"></select></label>
+        <div class="row"><button class="primary" id="llm-direct-go">🔌 Conectar</button><button class="ghost" id="llm-direct-get">🔑 Obtener clave</button></div>
+      </div>
+      <div id="llm-server">
       <label>Dirección del servidor (URL base)<input id="llm-url" placeholder="http://IP_DEL_SERVIDOR:3001/v1" /></label>
       <label>Clave de la API<input id="llm-key" type="password" placeholder="freellmapi-… (vacío = conservar la guardada)" /></label>
       <label>Modelo<input id="llm-model" placeholder="auto  ·  o varios, el mejor primero: nemotron-3-ultra-550b, auto" /></label>
+      </div>
       <div class="power-card">
         <div class="row between"><h3>⚡ Potencia para los videos</h3><button class="ghost" id="llm-max" title="Elige los modelos más fuertes que tu servidor tiene disponibles y pone todo al máximo">⚡ Máxima potencia</button></div>
         <div class="grid2">
