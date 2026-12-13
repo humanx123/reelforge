@@ -239,3 +239,48 @@ label input, label select, label textarea { color: var(--text); font-size: 14px;
 .phone-box img { width: 170px; height: 170px; border-radius: 10px; background: #fff; padding: 6px; }
 .phone-code { font: 700 34px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 6px; color: #ff6a33; margin: 2px 0 10px; }
 .phone-addr { font: 14px ui-monospace, Consolas, monospace; margin-bottom: 6px; }
+
+/* 🎙 Voz: teleprompter sobre el video */
+.vrec { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 14px; align-items: start; }
+.vr-stage { position: relative; aspect-ratio: 9 / 16; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.vr-stage video { width: 100%; height: 100%; object-fit: contain; opacity: .55; }
+.vr-novideo { position: absolute; top: 8px; left: 8px; right: 8px; font-size: 11px; color: var(--muted); text-align: center; }
+.vr-prompter { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding: 45% 14px 60%; transition: transform .35s ease; }
+.vr-prompter p { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 700; color: rgba(255,255,255,.35); text-shadow: 0 2px 6px #000; text-align: center; transition: color .2s, transform .2s; }
+.vr-prompter p.on { color: #fff; transform: scale(1.04); }
+.vr-prompter p.done { color: rgba(255,255,255,.18); }
+.vr-count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 96px; font-weight: 800; color: #fff; background: rgba(0,0,0,.45); }
+.vr-recdot { position: absolute; top: 8px; right: 8px; background: var(--err); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+.vr-side label { display: block; }
+.vr-text ol { margin: 6px 0; padding-left: 20px; max-height: 260px; overflow: auto; }
+.vr-text li { margin: 3px 0; }
+.vr-takes { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 8px; }
+.vr-takes li { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel2); }
+.vr-takes li.use { border-color: var(--ok); }
+.vr-takes audio { width: 100%; height: 32px; margin: 4px 0; }
+.vr-takes .ab { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; }
+.vr-badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--accent2); color: #fff; margin-left: 6px; }
+.vr-badge.ok { background: var(--ok); color: #062; }
+.vr-engine { margin-top: 10px; border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; }
+.vr-warn { color: #ffcf5c; }
+@media (max-width: 900px) { .vrec { grid-template-columns: 1fr; } .vr-stage { max-width: 300px; } }
+
+/* Style picker: each card holds a 4-frame strip that plays on hover. */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.field select { flex: 1; min-width: 0; }
+.field button { white-space: nowrap; }
+#style-dialog { width: min(1180px, 94vw); height: 88vh; border: 1px solid var(--line); border-radius: 16px; background: var(--panel, #16161d); color: var(--text); padding: 18px; }
+#style-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+#style-dialog::backdrop { background: #000a; }
+#style-dialog h3 { margin: 0; }
+#style-groups .on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#style-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; align-content: start; }
+.style-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 6px 6px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); white-space: normal; font-weight: 400; }
+.style-card:hover, .style-card:focus-visible { border-color: var(--accent2); }
+.style-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.style-card b { font-size: 13px; } .style-card small { font-size: 11px; line-height: 1.35; color: var(--muted); }
+.strip { display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 8px; background: #000 0 0 / 400% 100% no-repeat; }
+.style-card:hover .strip, .style-card:focus-visible .strip { animation: strip 2.8s steps(4, jump-none) infinite; }
+@keyframes strip { to { background-position: 100% 0; } }
+#style-close{white-space:nowrap}
+.vr-badge{white-space:nowrap;flex:none}

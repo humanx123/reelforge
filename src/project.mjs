@@ -269,10 +269,11 @@ export function listProjects(root = PROJECTS_DIR) {
     .sort((a, b) => b.mtime - a.mtime);
 }
 
+// Voice recordings (take-*.webm) also live in renders/, but they are not videos.
 export function listRenders(dir) {
   const r = join(dir, 'renders');
   if (!existsSync(r)) return [];
-  return readdirSync(r).filter((f) => /\.(mp4|webm|mov|gif|png|jpg)$/i.test(f)).map((f) => join(r, f));
+  return readdirSync(r).filter((f) => /\.(mp4|webm|mov|gif|png|jpg)$/i.test(f) && !/^take-\d/.test(f)).map((f) => join(r, f));
 }
 
 const srtTime = (s) => {

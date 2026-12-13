@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { PRESETS } from './config.mjs';
 import { THEMES, splitScript } from './project.mjs';
 import { ICON_NAMES, iconSvg } from './icons.mjs';
+import { buildLook, contrast } from './looks.mjs';
 
 // The own skill that drives this engine. Its "Reglas de dirección" section goes into every plan and review,
 // so the rules can be tuned by editing SKILL.md without touching code.
@@ -146,11 +147,13 @@ function words(text, keyword, id) {
 
 function counter(value) {
   const m = String(value).match(/^(\D*?)(\d+(?:[.,]\d+)?)(.*)$/);
-  if (!m) return null;
+  if (!m || m[2].includes(',')) return null; // a decimal comma is shown as written
   const n = Number(m[2].replace(',', '.'));
   if (!Number.isFinite(n) || n > 1e7) return null;
   return { pre: m[1], n, post: m[3], dec: (m[2].split(/[.,]/)[1] || '').length };
 }
+
+const m2 = (c) => c.n.toFixed(c.dec);
 
 export function renderScenes(meta, board, { closer = DEFAULT_CLOSER, power = 'alta' } = {}) {
   const preset = PRESETS[meta.preset] ?? PRESETS.shorts ?? PRESETS.reels;
@@ -163,16 +166,26 @@ export function renderScenes(meta, board, { closer = DEFAULT_CLOSER, power = 'al
   const clips = [], tw = [];
   const T = (s) => tw.push(`      ${s}`);
 
+  // The animation style decides palette, world, line, motion and transitions; without one, the classic drawing.
+  const cuts = board.map((_, i) => (i === 0 ? 0 : r3(Math.max(0, (times[i]?.start ?? 0) - 0.15))));
+  const L = buildLook(meta.style, { theme, themeKey: meta.theme in THEMES ? meta.theme : 'noche', dur, cuts, rand, T });
+  const pal = L ? { ground: L.c.g, ink: L.c.k, accent: L.c.a } : theme;
+  const readable = (hex) => !hex || !L || contrast(hex, pal.ground) >= 2.4;
+  const ease = L ? L.ease : 'power3.out';
+
   // Background: slow drifting glows and particles for the whole reel.
-  const nDots = rich ? 34 : 22;
+  const nDots = L ? 0 : rich ? 34 : 22;
   const dots = Array.from({ length: nDots }, (_, i) => {
     const x = Math.round(rand() * W), y = Math.round(rand() * H), s = 3 + Math.round(rand() * 6);
     T(`tl.fromTo("#dot-${i}", { x: 0, y: 0 }, { x: ${Math.round((rand() - 0.5) * 160)}, y: ${Math.round(-80 - rand() * 260)}, duration: ${dur}, ease: "none" }, 0);`);
     return `<i id="dot-${i}" class="dot" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;opacity:${(0.15 + rand() * 0.45).toFixed(2)}"></i>`;
   }).join('');
-  clips.push(`<div id="bg" data-hf-id="bg" class="clip" data-start="0" data-duration="${dur}" data-track-index="0"><div id="glow-a" class="glow"></div><div id="glow-b" class="glow"></div>${rich ? '<div id="grid"></div>' : ''}${dots}</div>`);
-  T(`tl.fromTo("#glow-a", { x: -120, y: -80, scale: 1 }, { x: 160, y: 220, scale: 1.25, duration: ${dur}, ease: "sine.inOut" }, 0);`);
-  T(`tl.fromTo("#glow-b", { x: 140, y: 120, scale: 1.2 }, { x: -160, y: -200, scale: 0.9, duration: ${dur}, ease: "sine.inOut" }, 0);`);
+  if (L) clips.push(`<div id="bg" data-hf-id="bg" class="clip" data-start="0" data-duration="${dur}" data-track-index="0">${L.bg}</div>`);
+  else {
+    clips.push(`<div id="bg" data-hf-id="bg" class="clip" data-start="0" data-duration="${dur}" data-track-index="0"><div id="glow-a" class="glow"></div><div id="glow-b" class="glow"></div>${rich ? '<div id="grid"></div>' : ''}${dots}</div>`);
+    T(`tl.fromTo("#glow-a", { x: -120, y: -80, scale: 1 }, { x: 160, y: 220, scale: 1.25, duration: ${dur}, ease: "sine.inOut" }, 0);`);
+    T(`tl.fromTo("#glow-b", { x: 140, y: 120, scale: 1.2 }, { x: -160, y: -200, scale: 0.9, duration: ${dur}, ease: "sine.inOut" }, 0);`);
+  }
 
   board.forEach((sc, i) => {
     const id = `s${i}`;
@@ -182,20 +195,24 @@ export function renderScenes(meta, board, { closer = DEFAULT_CLOSER, power = 'al
     const next = i < board.length - 1 ? times[i + 1].start - 0.15 : dur;
     const end = i === board.length - 1 ? dur : Math.max(start + 1, next);
     const len = r3(end - start);
-    const tone = MOOD[sc.mood] || 'var(--accent)';
+    const tone = (readable(MOOD[sc.mood]) && MOOD[sc.mood]) || 'var(--accent)';
+    const acted = !!L?.look.actor && sc.kind !== 'stat';
+    const hero = (html) => (L ? `${L.loop(id)}${acted || !L.look.actor ? L.hero(id, sc, i, html) : html}` : html);
+    const heroCls = acted ? 'hero acted' : 'hero';
     const icon = (name, cls = 'ico') => iconSvg(name, cls);
     let visual = '';
     const at = (dt) => r3(start + dt);
 
     if (sc.kind === 'hook') {
-      visual = `<div class="hero" style="color:${tone}">${icon(sc.icon, 'ico big')}<div class="ring r1"></div><div class="ring r2"></div></div>
+      visual = `<div class="${heroCls}" style="color:${tone}">${hero(icon(sc.icon, 'ico big'))}<div class="ring r1"></div><div class="ring r2"></div></div>
         <h1 class="headline xl">${esc(sc.headline || sc.keyword || '')}</h1>`;
       T(`tl.fromTo("#${id} .ring", { scale: 0.3, opacity: 0.9 }, { scale: 2.4, opacity: 0, duration: 1.4, stagger: 0.35, ease: "power2.out" }, ${at(0.1)});`);
     } else if (sc.kind === 'stat') {
       const c = counter(sc.value);
-      visual = `<div class="hero" style="color:${tone}">${icon(sc.icon, 'ico mid ghost')}<div id="${id}-num" class="num">${esc(sc.value)}</div></div>
+      visual = `<div class="hero" style="color:${tone}">${hero(icon(sc.icon, 'ico mid ghost'))}<div id="${id}-num" class="num">${c ? `${esc(c.pre)}<span id="${id}-n">${m2(c)}</span>${esc(c.post)}` : esc(sc.value)}</div></div>
         <div class="label">${esc(sc.label || sc.headline)}</div>`;
-      if (c) T(`(function(){ const o = { v: 0 }, el = document.getElementById("${id}-num"); tl.fromTo(o, { v: 0 }, { v: ${c.n}, duration: 1.2, ease: "power2.out", onUpdate: () => { el.textContent = ${JSON.stringify(c.pre)} + o.v.toFixed(${c.dec}) + ${JSON.stringify(c.post)}; } }, ${at(0.25)}); })();`);
+      // The figure itself is tweened (no callbacks), so it is right at any frame the renderer jumps to.
+      if (c) T(`tl.fromTo("#${id}-n", { textContent: 0 }, { textContent: ${c.n}, duration: 1.2, snap: { textContent: ${c.dec ? 10 ** -c.dec : 1} }, ease: "power2.out" }, ${at(0.25)});`);
       T(`tl.fromTo("#${id}-num", { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.6, ease: "back.out(1.8)" }, ${at(0.2)});`);
     } else if (sc.kind === 'compare') {
       const col = (x, k) => `<div class="col"><div class="mini" style="color:${k ? tone : 'var(--ink)'}">${icon(x.icon, 'ico sm')}</div><div class="bar"><div id="${id}-bar${k}" class="fill" style="height:${x.level}%;background:${k ? tone : 'var(--ink)'}"></div></div><div class="cap">${esc(x.label)}</div></div>`;
@@ -209,27 +226,32 @@ export function renderScenes(meta, board, { closer = DEFAULT_CLOSER, power = 'al
       T(`tl.fromTo("#${id} .chip", { x: -140, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, stagger: ${r3(gap)}, ease: "back.out(1.6)" }, ${at(0.2)});`);
       if (arrow) T(`tl.fromTo("#${id} .arrow", { opacity: 0, y: -20 }, { opacity: 1, y: 0, duration: 0.3, stagger: ${r3(gap)} }, ${at(0.2 + gap)});`);
     } else if (sc.kind === 'warning') {
-      visual = `<div class="hero warn" style="color:${MOOD.alerta}">${icon('warning', 'ico big')}</div><h2 class="headline${sc.headline.length > 22 ? ' long' : ''}">${esc(sc.headline)}</h2>`;
+      visual = `<div class="${heroCls} warn" style="color:${readable(MOOD.alerta) ? MOOD.alerta : 'var(--accent)'}">${hero(icon('warning', 'ico big'))}</div><h2 class="headline${sc.headline.length > 22 ? ' long' : ''}">${esc(sc.headline)}</h2>`;
       T(`tl.fromTo("#${id} .warn", { scale: 1 }, { scale: 1.08, duration: 0.35, repeat: ${Math.max(1, Math.floor(len / 0.7))}, yoyo: true, ease: "sine.inOut" }, ${at(0.9)});`);
     } else if (sc.kind === 'cta') {
-      visual = `<div class="hero" style="color:var(--accent)">${icon('star', 'ico mid')}</div>
+      visual = `<div class="${heroCls}" style="color:var(--accent)">${hero(icon('star', 'ico mid'))}</div>
         <div id="${id}-pill" class="pill">${esc(closer)}</div><div class="handle">${esc(meta.handle || '')}</div>${meta.reference ? `<div class="ref">Fuente: ${esc(meta.reference)}</div>` : ''}`;
       T(`tl.fromTo("#${id}-pill", { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(2)" }, ${at(0.5)});`);
       T(`tl.fromTo("#${id}-pill", { boxShadow: "0 0 0px var(--accent)" }, { boxShadow: "0 0 60px var(--accent)", duration: 0.6, repeat: 3, yoyo: true }, ${at(1.1)});`);
       T(`tl.fromTo("#${id} .handle", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4 }, ${at(0.8)});`);
     } else {
-      visual = `<div class="hero" style="color:${tone}">${icon(sc.icon, 'ico big')}<div class="orbit">${[0, 1, 2].map((k) => `<i class="sat s${k}"></i>`).join('')}</div></div><h2 class="headline${sc.headline.length > 22 ? ' long' : ''}">${esc(sc.headline)}</h2>`;
+      visual = `<div class="${heroCls}" style="color:${tone}">${hero(icon(sc.icon, 'ico big'))}<div class="orbit">${[0, 1, 2].map((k) => `<i class="sat s${k}"></i>`).join('')}</div></div><h2 class="headline${sc.headline.length > 22 ? ' long' : ''}">${esc(sc.headline)}</h2>`;
       T(`tl.fromTo("#${id} .orbit", { rotation: 0 }, { rotation: ${rand() > 0.5 ? 200 : -200}, duration: ${len}, ease: "none" }, ${start});`);
     }
 
     clips.push(`<section id="${id}" data-hf-id="${id}" class="clip scene k-${sc.kind}" data-start="${start}" data-duration="${len}" data-track-index="${1 + (i % 2)}">
-        <div class="visual">${visual}</div>
+        <div class="visual">${L ? `<div class="cam">${visual}</div>` : visual}</div>
         <p id="${id}-sub" class="sub">${words(sc.text, sc.keyword, id)}</p>
       </section>`);
 
     // Entrance, illustration drawing, karaoke and exit.
-    const from = [{ scale: 1.15, opacity: 0, filter: 'blur(18px)' }, { y: 160, opacity: 0 }, { x: 220, opacity: 0, rotation: 3 }, { scale: 0.8, opacity: 0 }][i % 4];
-    T(`tl.fromTo("#${id} .visual", ${JSON.stringify(from)}, { scale: 1, x: 0, y: 0, rotation: 0, opacity: 1, filter: "blur(0px)", duration: 0.55, ease: "power3.out" }, ${start});`);
+    const from = L ? { opacity: 1, ...L.enter(i) } : [{ scale: 1.15, opacity: 0, filter: 'blur(18px)' }, { y: 160, opacity: 0 }, { x: 220, opacity: 0, rotation: 3 }, { scale: 0.8, opacity: 0 }][i % 4];
+    T(`tl.fromTo("#${id} .visual", ${JSON.stringify(from)}, { scale: 1, x: 0, y: 0, rotation: 0, ${L ? 'rotationX: 0, rotationY: 0, ' : ''}opacity: 1, filter: "blur(0px)", duration: ${L ? 0.7 : 0.55}, ease: "${ease}" }, ${start});`);
+    if (L) {
+      L.scene(id, sc, i, start, len, acted || !['compare', 'list', 'process'].includes(sc.kind), acted);
+      const seam = i > 0 && start > 0.4 && L.seam(i, start - 0.3);
+      if (seam) clips.push(`<div id="seam-${i}" data-hf-id="seam-${i}" class="clip seam" data-start="${r3(start - 0.3)}" data-duration="0.8" data-track-index="6">${seam}</div>`);
+    }
     T(`tl.fromTo("#${id} .d", { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: ${r3(Math.min(1.6, len * 0.5))}, stagger: 0.04, ease: "power2.inOut" }, ${at(0.1)});`);
     T(`tl.fromTo("#${id} .f", { scale: 0, opacity: 0, transformOrigin: "50% 50%" }, { scale: 1, opacity: 1, duration: 0.3, stagger: 0.05, ease: "back.out(2)" }, ${at(0.7)});`);
     T(`tl.fromTo("#${id} .headline", { y: 50, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, ${at(0.3)});`);
@@ -252,9 +274,9 @@ export function renderScenes(meta, board, { closer = DEFAULT_CLOSER, power = 'al
     <title>${esc(meta.title)}</title>
     <script src="assets/gsap.min.js"></script>
     <style>
-      @font-face { font-family: "RF Display"; src: local("Segoe UI Black"), local("Arial Black"), local("Arial Bold"); }
+      @font-face { font-family: "RF Display"; src: ${(L?.font || ['Segoe UI Black', 'Arial Black', 'Arial Bold']).map((f) => `local("${f}")`).join(', ')}; }
       @font-face { font-family: "RF Text"; src: local("Segoe UI Semibold"), local("Segoe UI"), local("Arial"); }
-      :root { --ground: ${theme.ground}; --ink: ${theme.ink}; --accent: ${theme.accent}; }
+      :root { --ground: ${pal.ground}; --ink: ${pal.ink}; --accent: ${pal.accent}; }
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: ${W}px; height: ${H}px; overflow: hidden; background: var(--ground); }
       #root { position: relative; width: 100%; height: 100%; color: var(--ink); font-family: "RF Text", Arial, sans-serif; overflow: hidden; }
@@ -296,15 +318,16 @@ export function renderScenes(meta, board, { closer = DEFAULT_CLOSER, power = 'al
       .sub { position: absolute; left: 90px; right: 90px; top: 1290px; text-align: center; font-family: "RF Display", Arial, sans-serif; font-size: 66px; line-height: 1.18; text-shadow: 0 4px 24px rgba(0,0,0,.6); }
       .sub .w { display: inline-block; margin: 0 .02em; }
       .sub .k { color: var(--accent); }
-      #progress { position: absolute; left: 0; bottom: 0; height: 12px; width: 100%; background: var(--accent); transform-origin: left center; }
+      #progress { position: absolute; left: 0; bottom: 0; height: 12px; width: 100%; background: var(--accent); transform-origin: left center; }${L ? L.baseCss + L.css : ''}
     </style>
   </head>
   <body>
     <div id="root" data-hf-id="root" data-composition-id="main" data-start="0" data-duration="${dur}" data-width="${W}" data-height="${H}">
-      ${clips.join('\n      ')}
+      ${L ? L.defs : ''}${clips.join('\n      ')}
     </div>
     <script>
       window.__timelines = window.__timelines || {};
+      gsap.config({ nullTargetWarn: false }); // not every scene has fills or a headline
       const tl = gsap.timeline({ paused: true });
 ${tw.join('\n')}
       window.__timelines["main"] = tl;

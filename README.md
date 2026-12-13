@@ -61,6 +61,14 @@ Ventana nativa (Electron) con todo lo de la TUI:
   - **Publicación programada**.
   - **Botón ⏻ Activar / ⏸ Pausar bot**: con la app abierta, el bot trabaja y publica solo. Windows no suspende la app, y un vigilante revisa cada 2 min que el ciclo siga vivo, cancela tareas colgadas y devuelve a su lugar las subidas que quedaron a medias.
 - **🎙 Voz**: ElevenLabs (rotación entre varias claves), Edge TTS o Kokoro local. Con `eleven_v3` cada frase lleva su emoción (curiosidad, asombro, seriedad, calidez), y la animación se sincroniza con la voz palabra por palabra.
+- **🎙 Voz › tu propia voz** (pestaña Voz de cada proyecto):
+  - **Teleprompter con el video**: lees el texto sobre tu animación mientras grabas. Cada avance deja una marca, y las escenas y los subtítulos siguen tu ritmo.
+  - **✨ Mejorar**, siempre sobre una copia: IA local para quitar ruido y fondo (DeepFilterNet3) o eco (WPE), sin internet. También ElevenLabs, para aislar tu voz o pasarla a tu voz configurada, con las claves que ya tengas en Configuración › Voz (gasta créditos de tu cuenta).
+  - **A/B**: escuchas la original y la mejorada, y eliges con «Usar en el reel». El resultado es automático: escúchalo antes de usarlo.
+  - El motor local se instala con un botón, que antes muestra lo que va a descargar. Necesita Python 3.9 o posterior.
+- **🎨 54 estilos de animación** en 8 grupos, con vista previa en movimiento: cine, 3D, papel, dibujo a mano, cómic, píxel, retro, ciencia, datos y más.
+  - Cada estilo define fondo, tipografía, ilustración, entradas y subtítulos, e indica a Claude qué skills del catálogo usar.
+  - **⚡ Aplicar estilo ahora** redibuja el reel con las mismas escenas, sin gastar IA. **↩ Animación anterior** lo deshace.
 - **🧠 IA generativa**: Claude Code o FreeLLMAPI. El botón **⚡ Instalar y configurar FreeLLMAPI** hace todo solo:
   - Descarga la app de escritorio desde su GitHub oficial y la verifica con su huella SHA-256.
   - La instala para tu usuario y la enciende.
@@ -128,6 +136,10 @@ Cualquiera de sus skills puede entrar en el *pipeline* de un proyecto; Claude le
 ```
 
 Variables: `REELFORGE_HOME` (por defecto `~/ReelForge`), `REELFORGE_REPOS` (`~/.reelforge/repos`), `REELFORGE_SKILLS_DIR` (`~/.claude/skills`).
+
+## Créditos de la mejora de voz
+- [voice-enhance-skill](https://github.com/kajisho5/voice-enhance-skill) 1.1.1, de kajisho5 (MIT), y su dependencia ffmpeg-skill.
+- [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) 0.5.6, de Hendrik Schröter (MIT o Apache-2.0).
 
 ## Tests
 

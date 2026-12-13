@@ -119,7 +119,33 @@ const fillSelect = (sel, entries, value) => {
 };
 const presetEntries = () => Object.entries(state.info.presets).map(([k, p]) => [k, `${p.label} · ${p.width}×${p.height} · ≤${p.maxSeconds}s`]);
 const themeEntries = () => Object.keys(state.info.themes).map((k) => [k, state.info.customThemes.includes(k) ? `★ ${k}` : k]);
-const styleEntries = () => Object.entries(state.info.styles).map(([k, v]) => [k, v.label]);
+// Style selects are grouped (Motion, Dibujo, 3D…) and share a visual picker with a sample of each style.
+function fillStyles(sel, value) {
+  sel.replaceChildren(...styleGroups().map((g) => {
+    const og = h('optgroup', {}, ...Object.entries(state.info.styles).filter(([, v]) => v.group === g).map(([k, v]) => h('option', { value: k }, v.label)));
+    og.label = g;
+    return og;
+  }));
+  sel.value = state.info.styles[value] ? value : 'limpio';
+}
+const styleGroups = () => [...new Set(Object.values(state.info.styles).map((v) => v.group))];
+let styleTarget = null, styleGroup = '';
+function renderStylePicker() {
+  const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const q = plain($('#style-search').value.trim());
+  const all = Object.entries(state.info.styles);
+  const list = all.filter(([, v]) => (!styleGroup || v.group === styleGroup) && (!q || plain(`${v.label} ${v.desc} ${v.group}`).includes(q)));
+  $('#style-count').textContent = `(${list.length} de ${all.length})`;
+  $('#style-groups').replaceChildren(...['', ...styleGroups()].map((g) =>
+    h('button', { type: 'button', class: `chip${g === styleGroup ? ' on' : ''}`, onclick: () => { styleGroup = g; renderStylePicker(); } }, g || 'Todos')));
+  $('#style-grid').replaceChildren(...list.map(([k, v]) =>
+    h('button', { type: 'button', class: `style-card${styleTarget?.value === k ? ' on' : ''}`, title: v.desc, onclick: () => { styleTarget.value = k; $('#style-dialog').close(); } },
+      h('span', { class: 'strip', style: `background-image:url(styles/${k}.webp)` }), h('b', {}, v.label), h('small', {}, v.desc))));
+}
+for (const b of $$('[data-styles]')) b.onclick = () => { styleTarget = $('#' + b.dataset.styles); styleGroup = ''; $('#style-search').value = ''; renderStylePicker(); $('#style-dialog').showModal(); $('#style-grid .on')?.scrollIntoView({ block: 'center' }); };
+$('#style-search').oninput = () => renderStylePicker();
+$('#style-close').onclick = () => $('#style-dialog').close();
+$('#style-dialog').onclick = (e) => { if (e.target.id === 'style-dialog') e.target.close(); };
 // Element checkboxes carry no name, so FormData skips them; read them with selectedElements().
 function renderElementChecks(box, selected = []) {
   const on = new Set(selected || []);
@@ -222,6 +248,7 @@ async function openProject(dir) {
     show('project');
     state.current = info;
     renderProjectList();
+    if (!$('#tab-vrec').classList.contains('hidden')) loadVrec();
     renderProject(true);
     loadChat(dir);
     if (!$('#tab-publish').classList.contains('hidden')) loadPublish();
@@ -243,7 +270,7 @@ function renderProject(reloadFrame) {
   const f = $('#edit-form');
   fillSelect($('#e-preset'), presetEntries(), meta.preset);
   fillSelect($('#e-theme'), themeEntries(), meta.theme);
-  fillSelect($('#e-style'), styleEntries(), meta.style || 'limpio');
+  fillStyles($('#e-style'), meta.style);
   renderElementChecks('#e-elements', meta.elements);
   for (const k of ['title', 'duration', 'handle', 'hook', 'script', 'cta']) f.elements[k].value = meta[k] ?? '';
   renderRenders();
@@ -258,6 +285,7 @@ function selectTab(name) {
   $$('.tabs button').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
   $$('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${name}`));
   if (name === 'publish') loadPublish();
+  if (name === 'vrec') loadVrec();
 }
 $$('.tabs button').forEach((b) => (b.onclick = () => selectTab(b.dataset.tab)));
 
@@ -859,6 +887,24 @@ $('#suggest-style').onclick = async () => {
     $('#suggest-note').textContent = r.reason || '';
     toast('✔ Estilo y elementos sugeridos');
   } catch (err) { $('#suggest-note').textContent = ''; fail(err); } finally { btn.disabled = false; }
+};
+// Redraws the reel in the chosen style from its saved scenes: no AI, and the previous animation can come back.
+$('#apply-style').onclick = async () => {
+  if (!state.current) return;
+  const btn = $('#apply-style');
+  const d = state.current.dir;
+  btn.disabled = true;
+  try {
+    const style = $('#e-style').value;
+    await saveProject(false);
+    const r = await task('run:restyle', d, style);
+    if (state.current?.dir === d) await openProject(d);
+    toast(r?.status === 'ok' ? '✔ Estilo aplicado' : '⚠ Revisa el registro: el estilo no pasó todos los controles');
+  } finally { btn.disabled = false; }
+};
+$('#undo-style').onclick = async () => {
+  if (!state.current) return;
+  try { await call('project:undoStyle', state.current.dir); loadFrame(); toast('✔ Animación anterior recuperada (púlsalo otra vez para volver)'); } catch (e) { fail(e); }
 };
 $('#theme-base').onchange = (e) => loadIntoBuilder(e.target.value, { copy: true });
 $('#theme-reset').onclick = () => loadIntoBuilder('noche', { copy: true });
@@ -1532,7 +1578,7 @@ $('#bot-stats').onclick = async () => { await task('bot:stats'); initBot(); };
     call('bot:get').then((d) => { state.guide = d.guide; state.botRuns = d.runs; renderProjectList(); }).catch(() => {});
     fillSelect($('#new-preset'), presetEntries(), 'reels');
     fillSelect($('#new-theme'), themeEntries(), 'noche');
-    fillSelect($('#new-style'), styleEntries(), 'limpio');
+    fillStyles($('#new-style'), 'limpio');
     renderElementChecks('#new-elements', []);
     const MODE_LABELS = { enhance: 'Mejorar animación (mantiene el texto)', rebuild: 'Reconstruir desde cero con el pipeline', captions: 'Añadir subtítulos karaoke', custom: 'Instrucción libre…' };
     fillSelect($('#gen-mode'), state.info.modes.map((m) => [m, MODE_LABELS[m] || m]));

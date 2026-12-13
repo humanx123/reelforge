@@ -1,28 +1,71 @@
 // Animation styles and on-screen elements a reel can use. The style and elements are written into the
 // project (reelforge.json) and into the brief sent to Claude when it generates or suggests a composition.
 
+// `skills` are the catalog skills whose art direction each style follows. ReelForge's own drawing of a style lives
+// in looks.mjs; the skills are read by the engines that write the HTML themselves (Claude and "libre").
 export const STYLES = {
-  limpio: { label: 'Motion limpio', desc: 'Tipografía grande, transiciones suaves y fondo sólido. Por defecto.' },
-  planetas: { label: 'Planetas (Kurzgesagt)', desc: 'Vector plano espacial, planetas con sombra lateral, etiquetas redondeadas.' },
-  bloques: { label: 'Bloques (Minecraft)', desc: 'Voxel: piezas cúbicas que caen y se apilan, texturas de píxel.' },
-  pixel: { label: 'Pixel art retro', desc: 'Sprites de 8 bits, paleta limitada, contadores y textos de consola.' },
-  papel: { label: 'Recorte de papel', desc: 'Capas de papel recortado con sombras suaves y movimiento por capas.' },
-  anime: { label: 'Anime cel-shaded', desc: 'Personajes con línea gruesa, reacciones cómicas, líneas de velocidad.' },
-  crayon: { label: 'Crayón / libro infantil', desc: 'Trazos de crayón sobre papel crema, bordes irregulares y letra a mano.' },
-  linea: { label: 'Línea minimalista B/N', desc: 'Líneas finas blancas sobre negro, un punto que se mueve, texto mínimo.' },
-  dan: { label: 'Líneas que crecen', desc: 'Un punto blanco que se ramifica en líneas finas; una frase cambia.' },
-  stick: { label: 'Stick figure', desc: 'Monitos de palitos dibujados a mano que actúan cada idea.' },
-  pizarra: { label: 'Pizarra animada', desc: 'Dibujo que se escribe trazo a trazo sobre un fondo de pizarra.' },
-  lowpoly: { label: 'Low poly 3D', desc: 'Formas geométricas facetadas con luz direccional y cámara lenta.' },
-  mapa: { label: 'Mapa y ruta', desc: 'Mapa limpio con una ruta que se dibuja y un pin que cae.' },
-  grafica: { label: 'Gráfica de crecimiento', desc: 'Línea que se dibuja y un número que sube hasta su valor final.' },
-  ranking: { label: 'Ranking', desc: 'Lista numerada que entra de abajo hacia arriba, con el #1 destacado.' },
-  neon: { label: 'Neón / cyber', desc: 'Brillo neón, glitch sutil, rejillas y acentos eléctricos.' },
-  iconos: { label: 'Íconos que siguen al texto', desc: 'Cada palabra clave del guion dispara un ícono que aparece justo cuando se dice, y se retira al cambiar de idea.' },
-  figuras: { label: 'Figuras que se adaptan', desc: 'Una figura central (persona, objeto o símbolo) cambia de forma, pose y color según el contenido de cada escena.' },
-  garabatos: { label: 'Garabatos en vivo', desc: 'Dibujos a mano alzada que se trazan sobre la pantalla mientras suena la voz, rodeando las ideas clave.' },
-  reaccion: { label: 'Personaje reactivo', desc: 'Un personaje dibujado reacciona al texto (sorpresa, duda, alegría) con gestos y expresiones según el tono de la frase.' },
-  mosaico: { label: 'Piezas que se ensamblan', desc: 'Formas geométricas que se encajan para formar el concepto de la escena y se desarman para la siguiente.' },
+  // Motion
+  limpio: { group: 'Motion', label: 'Motion limpio', desc: 'Tipografía grande, transiciones suaves y fondo sólido. Por defecto.', skills: ['motion-graphics'] },
+  kinetic: { group: 'Motion', label: 'Tipografía cinética', desc: 'Palabras enormes que golpean la pantalla al ritmo de la voz, con cortes secos.', skills: ['kinetic-reel'] },
+  showreel: { group: 'Motion', label: 'Showreel de estudio', desc: 'Formas de color, barridos y ritmo de demo de estudio de motion.', skills: ['motion-showreel', 'hyperframes-motion-reel'] },
+  suizo: { group: 'Motion', label: 'Cartel suizo', desc: 'Retícula, rojo, negro y blanco, letra grotesca y mucho aire.', skills: ['frontend-design', 'charles-create-posters'] },
+  camara: { group: 'Motion', label: 'Cámara que viaja', desc: 'La cámara se lanza hacia cada idea y la curva de velocidad se corta en el cambio.', skills: ['cut-the-curve'] },
+  dan: { group: 'Motion', label: 'Líneas que crecen', desc: 'Un punto blanco que se ramifica en líneas finas; una frase cambia.', skills: ['dan-koe'] },
+  linea: { group: 'Motion', label: 'Línea minimalista B/N', desc: 'Líneas finas blancas sobre negro, un punto que se mueve, texto mínimo.', skills: ['minimalistic-graphics'] },
+  iconos: { group: 'Motion', label: 'Íconos que siguen al texto', desc: 'Cada palabra clave del guion dispara un ícono justo cuando se dice, y se retira al cambiar de idea.', skills: ['visual-notes'] },
+  figuras: { group: 'Motion', label: 'Figuras que se adaptan', desc: 'Una figura central cambia de forma y color según el contenido de cada escena.', skills: ['shape-shift'] },
+  mosaico: { group: 'Motion', label: 'Piezas que se ensamblan', desc: 'Formas geométricas que se encajan para formar la escena y se desarman para la siguiente.', skills: ['motion-graphics'] },
+  // Dibujo
+  anime: { group: 'Dibujo', label: 'Anime cel-shaded', desc: 'Personaje con línea gruesa, reacciones cómicas y líneas de velocidad.', skills: ['anime-cel'] },
+  crayon: { group: 'Dibujo', label: 'Crayón / libro infantil', desc: 'Trazos de crayón sobre papel crema, bordes irregulares y letra a mano.', skills: ['crayon-storybook'] },
+  stick: { group: 'Dibujo', label: 'Stick figure', desc: 'Monitos de palitos dibujados a mano que actúan cada idea.', skills: ['stick-figure'] },
+  pizarra: { group: 'Dibujo', label: 'Pizarra de gis', desc: 'Gis sobre pizarrón verde: cada dibujo se escribe trazo a trazo.', skills: ['whiteboard'] },
+  marcador: { group: 'Dibujo', label: 'Pizarrón blanco', desc: 'Marcador negro y rojo sobre blanco, con la idea encerrada en un círculo.', skills: ['whiteboard'] },
+  garabatos: { group: 'Dibujo', label: 'Garabatos en vivo', desc: 'Dibujos a mano alzada que se trazan sobre la pantalla y rodean la idea clave.', skills: ['visual-notes'] },
+  acuarela: { group: 'Dibujo', label: 'Acuarela pintada', desc: 'Manchas de pigmento que se expanden sobre papel, con bordes húmedos.', skills: ['painted-animation'] },
+  comic: { group: 'Dibujo', label: 'Viñeta de cómic', desc: 'Trama de puntos, estallidos, tinta negra y letras de impacto.', skills: ['anime-cel'] },
+  libreta: { group: 'Dibujo', label: 'Libreta de apuntes', desc: 'Hoja rayada con recortes pegados con cinta y notas a mano.', skills: ['picture-stack'] },
+  reaccion: { group: 'Dibujo', label: 'Personaje reactivo', desc: 'Un personaje reacciona al texto con gestos de sorpresa, duda, enojo o alegría.', skills: ['charles-explainers-assets'] },
+  // Papel
+  papel: { group: 'Papel', label: 'Recorte de papel', desc: 'Capas de papel recortado con sombras suaves y movimiento por capas.', skills: ['paper-cutout', 'paper-reel'] },
+  carton: { group: 'Papel', label: 'Cartón stop-motion', desc: 'Cartón y papel kraft movidos a pocos cuadros por segundo, como animado a mano.', skills: ['paper-cutout', 'papercut-build'] },
+  collage: { group: 'Papel', label: 'Collage editorial', desc: 'Recortes de revista, cinta adhesiva y bloques de color.', skills: ['scene-switch', 'picture-stack'] },
+  origami: { group: 'Papel', label: 'Origami', desc: 'Papel doblado en facetas que se abre y se pliega entre ideas.', skills: ['paper-cutout'] },
+  // Retro
+  pixel: { group: 'Retro', label: 'Pixel art', desc: 'Paisaje de 16 bits por capas, paleta limitada y monedas que se acumulan.', skills: ['pixel-art'] },
+  arcade: { group: 'Retro', label: 'Arcade de los 80', desc: 'Pantalla negra, letras de consola y colores de máquina recreativa.', skills: ['charles-arcade-assets'] },
+  bloques: { group: 'Retro', label: 'Bloques (voxel)', desc: 'Mundo de cubos que caen y se apilan, con texturas de píxel.', skills: ['minecraft'] },
+  vhs: { group: 'Retro', label: 'Cinta VHS', desc: 'Líneas de barrido, color corrido y saltos de cinta.', skills: ['motion-graphics'] },
+  terminal: { group: 'Retro', label: 'Terminal de código', desc: 'Fósforo verde, lluvia de caracteres y texto de consola.', skills: ['motion-graphics'] },
+  synthwave: { group: 'Retro', label: 'Synthwave', desc: 'Sol de atardecer, rejilla en fuga y cromo rosa.', skills: ['motion-showreel'] },
+  lowpoly: { group: 'Retro', label: 'Low poly 3D', desc: 'Paisaje facetado con luz direccional y volumen.', skills: ['low-poly'] },
+  // 3D
+  explotada: { group: '3D', label: 'Vista explotada', desc: 'El concepto se separa en capas flotantes con marcas técnicas.', skills: ['breakdown'] },
+  cine3d: { group: '3D', label: '3D cinematográfico', desc: 'Volumen metálico con luz de borde, fondo oscuro y cámara orbital.', skills: ['charles-3d-explainers'] },
+  caricatura3d: { group: '3D', label: 'Caricatura 3D', desc: 'Personaje de volumen brillante con gestos exagerados, tipo "¿qué pasaría si…?".', skills: ['zach-3d-films', 'zach-d-films'] },
+  producto: { group: '3D', label: 'Película de producto', desc: 'Pedestal, reflejo que barre y tipografía fina de anuncio premium.', skills: ['blender-product-film', 'product-launch-video'] },
+  isometrico: { group: '3D', label: 'Isométrico', desc: 'Cubos isométricos que construyen una maqueta mientras avanza la idea.', skills: ['charles-3d-explainers'] },
+  arcilla: { group: '3D', label: 'Plastilina', desc: 'Formas blandas de plastilina con colores pastel y rebote.', skills: ['paper-cutout'] },
+  vidrio: { group: '3D', label: 'Vidrio esmerilado', desc: 'Paneles translúcidos sobre luces de color que se mueven.', skills: ['frontend-design'] },
+  // Ciencia
+  planetas: { group: 'Ciencia', label: 'Planetas (Kurzgesagt)', desc: 'Vector plano espacial, planetas con sombra lateral y etiquetas redondeadas.', skills: ['kurzgesagt'] },
+  microscopio: { group: 'Ciencia', label: 'Bajo el microscopio', desc: 'Células que flotan y se dividen dentro del ocular.', skills: ['kurzgesagt'] },
+  plano: { group: 'Ciencia', label: 'Plano técnico', desc: 'Plano azul con cotas y piezas que se dibujan línea por línea.', skills: ['breakdown'] },
+  anatomia: { group: 'Ciencia', label: 'Lámina antigua', desc: 'Grabado científico en papel viejo, con números y tinta.', skills: ['painted-animation'] },
+  holograma: { group: 'Ciencia', label: 'Holograma', desc: 'Interfaz de ciencia ficción: anillos, barrido de luz y datos.', skills: ['charles-3d-explainers'] },
+  // Datos
+  mapa: { group: 'Datos', label: 'Mapa y ruta', desc: 'Mapa limpio con una ruta que se dibuja y un pin que cae.', skills: ['map-route'] },
+  grafica: { group: 'Datos', label: 'Gráfica de crecimiento', desc: 'Línea que se dibuja y un número que sube hasta su valor final.', skills: ['graph'] },
+  ranking: { group: 'Datos', label: 'Ranking', desc: 'Podio con luces y cada idea numerada.', skills: ['ranking-list'] },
+  noticiero: { group: 'Datos', label: 'Noticiero', desc: 'Cintillo rojo, globo giratorio y titulares de última hora.', skills: ['explainer'] },
+  tablero: { group: 'Datos', label: 'Tablero de datos', desc: 'Panel oscuro con tarjetas, barras y anillos que se llenan.', skills: ['graph'] },
+  // Efectos
+  neon: { group: 'Efectos', label: 'Neón', desc: 'Tubos de neón que parpadean al encender y circuitos.', skills: ['motion-graphics'] },
+  glitch: { group: 'Efectos', label: 'Glitch', desc: 'Separación de color, saltos y bloques de error.', skills: ['seam-craft'] },
+  fluido: { group: 'Efectos', label: 'Fluido', desc: 'Gradientes líquidos y una forma orgánica que respira.', skills: ['hyperframes-creative'] },
+  generativo: { group: 'Efectos', label: 'Arte generativo', desc: 'Miles de líneas de flujo que crecen con un patrón único por reel.', skills: ['hyperframes-creative'] },
+  semitono: { group: 'Efectos', label: 'Semitono / riso', desc: 'Impresión de dos tintas, trama de puntos y registro corrido.', skills: ['charles-create-posters'] },
+  documental: { group: 'Efectos', label: 'Cine documental', desc: 'Película vieja con perforaciones, grano y letra con serifa.', skills: ['storytelling'] },
 };
 
 export const ELEMENTS = {
@@ -70,4 +113,13 @@ export const CREATIVITY = {
 };
 export function creativityBrief(level) {
   return CREATIVITY[level] ? CREATIVITY[level] + '\n\n' : '';
+}
+
+// Catalog skills of the project's style that are on disk and not already in its pipeline (first match per name).
+export function styleSkills(meta, all, available = () => true) {
+  const have = new Set((meta.pipeline || []).map((id) => String(id).split('/').pop()));
+  return (STYLES[meta.style]?.skills || [])
+    .filter((n) => !have.has(n))
+    .map((n) => all.find((s) => s.name === n && available(s)))
+    .filter(Boolean);
 }

@@ -6,8 +6,10 @@
 import http from 'node:http';
 import { networkInterfaces, hostname } from 'node:os';
 import { randomInt } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { enhanceVoice, engineStatus, METHODS } from './voiceenhance.mjs';
 import { HOME } from './config.mjs';
 import { flPort, isUp, start, findExe, readKey } from './freellm.mjs';
 
@@ -19,6 +21,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept',
+  'Access-Control-Expose-Headers': 'X-RF-Info',
   'Access-Control-Max-Age': '600',
 };
 
@@ -69,6 +72,63 @@ function readBody(req, max = 4096) {
   });
 }
 
+const MAX_AUDIO = 40 * 1024 * 1024;
+function readBuffer(req, max = MAX_AUDIO) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > max) { reject(Object.assign(new Error('too big'), { status: 413 })); req.destroy(); } else parts.push(c); });
+    req.on('end', () => resolve(Buffer.concat(parts)));
+    req.on('error', reject);
+  });
+}
+
+// The voice endpoints use the same key the phone got when pairing (FreeLLMAPI's unified key).
+async function authorized(req) {
+  const got = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!got) return false;
+  try { return got === (await readKey(await ensureFl())); } catch { return false; }
+}
+
+let enhancing = 0;
+async function voiceRoute(req, res, url) {
+  if (!(await authorized(req))) return json(res, 401, { error: 'Vuelve a conectar el celular con la PC.' });
+  if (url.pathname === '/reelforge/voice' && req.method === 'GET') {
+    const s = await engineStatus();
+    return json(res, 200, { methods: { isolate: s.ready.isolate, dereverb: s.ready.dereverb, 'el-isolate': s.elevenlabs, 'el-voice': s.elevenlabs }, labels: Object.fromEntries(Object.entries(METHODS).map(([k, v]) => [k, v.label])), warnings: s.warnings });
+  }
+  if (url.pathname === '/reelforge/voice/enhance' && req.method === 'POST') {
+    const method = url.searchParams.get('method') || '';
+    if (!METHODS[method]) return json(res, 400, { error: 'Método desconocido.' });
+    if (enhancing >= 2) return json(res, 429, { error: 'La PC ya está mejorando otra voz. Intenta en un momento.' });
+    // Two shapes: raw audio bytes, or JSON {audio: base64, mime} (what the phone's native HTTP sends safely).
+    // A JSON request gets a JSON answer with the audio in base64.
+    const asJson = /json/.test(req.headers['content-type'] || '');
+    let audio, mime = req.headers['content-type'] || '', voice = url.searchParams.get('voice') || '';
+    try {
+      const body = await readBuffer(req, asJson ? Math.ceil(MAX_AUDIO * 1.4) : MAX_AUDIO);
+      if (asJson) { const j = JSON.parse(body.toString('utf8')); audio = Buffer.from(String(j.audio || ''), 'base64'); mime = String(j.mime || ''); voice = String(j.voice || voice); }
+      else audio = body;
+    } catch (e) { return json(res, e.status || 400, { error: e.status === 413 ? 'La grabación pesa más de 40 MB.' : 'No llegó la grabación.' }); }
+    if (audio.length < 1000) return json(res, 400, { error: 'La grabación está vacía.' });
+    if (voice && !/^[A-Za-z0-9]{8,40}$/.test(voice)) voice = '';
+    const ext = /mp4|m4a|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : /mpeg|mp3/.test(mime) ? 'mp3' : /wav/.test(mime) ? 'wav' : 'webm';
+    const dir = join(tmpdir(), `reelforge-voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    mkdirSync(dir, { recursive: true });
+    enhancing++;
+    try {
+      writeFileSync(join(dir, `in.${ext}`), audio);
+      const r = await enhanceVoice(method, join(dir, `in.${ext}`), join(dir, 'out.mp3'), { voice });
+      const out = readFileSync(r.file);
+      if (asJson) return json(res, 200, { audio: out.toString('base64'), mime: 'audio/mpeg', label: r.label, warnings: r.warnings, attribution: r.attribution });
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': out.length, 'Cache-Control': 'no-store', 'X-RF-Info': encodeURIComponent(JSON.stringify({ label: r.label, warnings: r.warnings, attribution: r.attribution })), ...CORS });
+      return res.end(out);
+    } catch (e) {
+      return json(res, e.code === 'ENGINE_UNAVAILABLE' || e.code === 'NO_ELEVENLABS' ? 409 : 502, { error: e.message, code: e.code || '' });
+    } finally { enhancing--; rmSync(dir, { recursive: true, force: true }); }
+  }
+  return json(res, 404, { error: 'No encontrado.' });
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
@@ -94,6 +154,8 @@ async function handle(req, res) {
       return json(res, 200, { baseUrl: `http://${req.headers.host}/v1`, apiKey, pc: hostname() });
     } catch (e) { return json(res, 503, { error: e.message }); }
   }
+
+  if (url.pathname === '/reelforge/voice' || url.pathname.startsWith('/reelforge/voice/')) return voiceRoute(req, res, url);
 
   if (url.pathname.startsWith('/v1/') || url.pathname === '/v1') {
     let port;

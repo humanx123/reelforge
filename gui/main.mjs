@@ -20,10 +20,12 @@ const { PROJECTS_DIR, PRESETS, REPOS_DIR, CLAUDE_SKILLS_DIR, loadCatalog } = awa
 const P = await import('../src/project.mjs');
 const { HOOKS_FILE, loadHooks, placeholders, fillHook } = await import('../src/hooks.mjs');
 const { hfArgs } = await import('../src/render.mjs');
-const { MODES, generate, generateViaApi, generateScenes, missingPhrases, screenPhrases } = await import('../src/generate.mjs');
+const { MODES, generate, generateViaApi, generateScenes, restyle, swapPrevious, missingPhrases, screenPhrases } = await import('../src/generate.mjs');
 const LLM = await import('../src/llm.mjs');
 const FL = await import('../src/freellm.mjs');
 const PL = await import('../src/phonelink.mjs');
+const VE = await import('../src/voiceenhance.mjs');
+const VT = await import('../src/voicetakes.mjs');
 const QR = (await import('qrcode')).default;
 const S = await import('../src/skills.mjs');
 const ff = await import('../src/ffmpeg.mjs');
@@ -103,7 +105,8 @@ Hook: ${meta.hook || '-'}
 Guion: ${meta.script || '-'}
 CTA: ${meta.cta || '-'}
 Tema de color: ${meta.theme}
-Estilos posibles: ${Object.keys(ST.STYLES).join(', ')}
+Estilos posibles (clave: qué es):
+${Object.entries(ST.STYLES).map(([k, v]) => `- ${k}: ${v.desc}`).join('\n')}
 Elementos posibles: ${Object.keys(ST.ELEMENTS).join(', ')}
 Responde SOLO con un objeto JSON: {"style": "<estilo>", "elements": ["<elemento>", ...], "reason": "por qué, en una frase"}`;
 
@@ -298,9 +301,14 @@ async function generateProject(dir, { mode = 'enhance', instructions = '', creat
   log(`✔ hook: ${fresh.hook}`);
   const opts = { mode, instructions: ST.styleBrief(fresh) + ST.creativityBrief(creativity) + instructions + timingBrief(fresh), signal };
   const ai = LLM.loadLlmConfig();
-  if (ai.provider === 'openai') return ai.engine === 'libre' ? generateViaApi(dir, fresh, opts, log) : generateScenes(dir, fresh, opts, log);
-  return generate(dir, fresh, skills, opts, log);
+  const extra = ST.styleSkills(fresh, S.allSkills(), (s) => existsSync(join(S.skillDir(s), 'SKILL.md')));
+  if (extra.length && !(ai.provider === 'openai' && ai.engine !== 'libre')) log(`🎨 Estilo ${ST.STYLES[fresh.style].label}: sigue ${extra.map((s) => s.name).join(', ')}`);
+  if (ai.provider === 'openai') return ai.engine === 'libre' ? generateViaApi(dir, fresh, { ...opts, styleGuide: styleGuide(extra) }, log) : generateScenes(dir, fresh, opts, log);
+  return generate(dir, fresh, [...skills, ...extra], opts, log);
 }
+
+// Art direction of the style's skills for the engine that gets no file access: the start of each SKILL.md.
+const styleGuide = (skills) => skills.map((s) => `# ${s.name}\n${readFileSync(join(S.skillDir(s), 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?\n---\n/, '').slice(0, 3000)}`).join('\n\n');
 
 // Renders and, when "Incluir voz" is on, adds the voice: the narrated copy is the final output.
 async function renderProject(dir, { quality = 'draft', format = 'mp4' } = {}, log, signal) {
@@ -977,7 +985,7 @@ const handlers = {
     presets: PRESETS,
     themes: P.THEMES,
     customThemes: P.customThemeKeys(),
-    styles: Object.fromEntries(Object.entries(ST.STYLES).map(([k, v]) => [k, { label: v.label, desc: v.desc }])),
+    styles: Object.fromEntries(Object.entries(ST.STYLES).map(([k, v]) => [k, { label: v.label, desc: v.desc, group: v.group, skills: v.skills }])),
     elements: Object.fromEntries(Object.entries(ST.ELEMENTS).map(([k, v]) => [k, { label: v.label, desc: v.desc }])),
     builtinThemes: P.BUILTIN_THEME_KEYS,
     fonts: P.THEME_FONTS,
@@ -1087,6 +1095,16 @@ const handlers = {
   // Render with the voice of Contenido: when "Incluir voz" is on, the narrated copy is the final output.
   'run:render': (dir, { quality = 'draft', format = 'mp4' } = {}) =>
     startTask(`Render ${quality} · ${format}`, async (log, signal) => (await renderProject(dir, { quality, format }, log, signal)).code),
+  // Changes the animation style and redraws the reel right away, with no AI call.
+  'project:undoStyle': (dir) => { swapPrevious(dir); return true; },
+  'run:restyle': (dir, style) => {
+    if (!ST.STYLES[style]) throw new Error('Estilo desconocido.');
+    return startTask(`Estilo: ${ST.STYLES[style].label}`, (log, signal) => {
+      const meta = { ...P.readProject(dir), style };
+      P.writeProject(dir, meta);
+      return restyle(dir, meta, { signal }, log);
+    });
+  },
   'run:generate': (dir, { mode = 'enhance', instructions = '', creativity = 'equilibrado' } = {}) => {
     const n = (P.readProject(dir).pipeline || []).length;
     return startTask(`Claude · ${mode}${n ? ` · ${n} skills` : ''}`, (log, signal) => generateProject(dir, { mode, instructions, creativity }, log, signal));
@@ -1246,6 +1264,30 @@ const handlers = {
       return 0;
     } catch (e) { log(`✖ ${e.message}`); return 1; }
   }),
+  // 🎙 Voz: teleprompter, tomas grabadas y su mejora (src/voicetakes.mjs).
+  'vrec:info': (dir) => VT.takesInfo(dir),
+  'vrec:save': (dir, bytes, opts) => VT.saveTake(dir, bytes, opts),
+  'vrec:delete': (dir, name) => VT.deleteTake(dir, name),
+  'vrec:use': (dir, name) => VT.useTake(dir, name),
+  'vrec:engine': async () => ({ ...(await VE.engineStatus()), plan: VE.INSTALL_PLAN, methods: Object.fromEntries(Object.entries(VE.METHODS).map(([k, v]) => [k, v.label])) }),
+  'vrec:install': () => startTask('Instalar motor de mejora de voz', async (log) => {
+    for (const x of VE.INSTALL_PLAN) log(`• ${x}`);
+    const st = await VE.installEngine(log);
+    log(st.ready.isolate ? '✔ Listo: «Quitar ruido y fondo» funciona sin internet.' : '⚠ Instalado a medias: revisa los mensajes de arriba.');
+    if (st.ready.dereverb) log('✔ «Quitar eco» también está listo.');
+    for (const w of st.warnings) log(`⚠ ${w}`);
+    return st.ready.isolate ? 0 : 1;
+  }),
+  'vrec:enhance': (dir, name, method, opts = {}) => {
+    VT.takeFile(dir, name);
+    return startTask(`Mejorar voz · ${VE.METHODS[method]?.label || method}`, async (log) => {
+      const r = await VT.enhanceTake(dir, name, method, opts, log);
+      for (const w of r.warnings) log(`⚠ ${w}`);
+      log(`✔ ${r.name} · ${r.attribution}`);
+      log('El resultado es automático: escúchalo y compáralo con la original antes de usarlo.');
+      return 0;
+    });
+  },
   // Narrates a finished video with the voice-over of Contenido (text and voice chosen there).
   'run:ffmpeg': (dir, tool, opts = {}) => {
     const meta = P.readProject(dir);

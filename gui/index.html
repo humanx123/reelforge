@@ -39,7 +39,7 @@
         <label>Título<input name="title" required placeholder="Cómo crecer en Instagram" /></label>
         <label>Formato<select name="preset" id="new-preset"></select></label>
         <label>Tema visual<select name="theme" id="new-theme"></select></label>
-        <label>Estilo de animación<select name="style" id="new-style"></select></label>
+        <div class="field">Estilo de animación<div class="row"><select name="style" id="new-style"></select><button type="button" class="ghost small" data-styles="new-style">🎨 Ver estilos</button></div></div>
         <div class="span2 elements-box"><span class="muted tiny">Elementos visuales</span><div class="elements" id="new-elements"></div></div>
         <label>Duración (s)<input name="duration" type="number" min="6" max="180" value="15" /></label>
         <label class="span2">Hook (0–3 s)
@@ -84,6 +84,7 @@
           <nav class="tabs">
             <button data-tab="chat" class="active">💬 Guía IA</button>
             <button data-tab="edit">Contenido</button>
+            <button data-tab="vrec">🎙 Voz</button>
             <button data-tab="ai">IA + skills</button>
             <button data-tab="render">Render</button>
             <button data-tab="tools">FFmpeg</button>
@@ -111,7 +112,8 @@
               <label class="span2">Título<input name="title" /></label>
               <label>Formato<select name="preset" id="e-preset"></select></label>
               <label>Tema<select name="theme" id="e-theme"></select></label>
-              <label>Estilo de animación<select name="style" id="e-style"></select></label>
+              <div class="field">Estilo de animación<div class="row"><select name="style" id="e-style"></select><button type="button" class="ghost small" data-styles="e-style">🎨 Ver estilos</button></div>
+                <div class="row"><button type="button" class="small" id="apply-style" title="Redibuja el reel en este estilo con las mismas escenas, sin gastar IA">⚡ Aplicar estilo ahora</button><button type="button" class="ghost small" id="undo-style">↩ Animación anterior</button></div></div>
               <div class="span2 elements-box"><span class="muted tiny">Elementos visuales</span><div class="elements" id="e-elements"></div>
                 <div class="row"><button type="button" class="ghost small" id="suggest-style">✨ Sugerir con IA</button><span id="suggest-note" class="muted tiny"></span></div></div>
               <label>Duración (s)<input name="duration" type="number" min="6" max="180" /></label>
@@ -137,6 +139,38 @@
               </div>
               <p class="span2 muted tiny">“Regenerar” reescribe index.html desde la plantilla (pierde ediciones hechas por Claude). “Guardar datos” sólo actualiza reelforge.json.</p>
             </form>
+          </div>
+
+          <div class="tab hidden" id="tab-vrec">
+            <p class="muted tiny">Graba tu propia voz leyendo el guion sobre el video y mejórala después con IA local (voice-enhance) o con tu ElevenLabs.</p>
+            <div class="vrec">
+              <div class="vr-stage" id="vr-stage">
+                <video id="vr-video" muted playsinline preload="auto"></video>
+                <div id="vr-novideo" class="vr-novideo hidden">Aún no hay video renderizado: el teleprompter funciona igual.</div>
+                <div class="vr-prompter" id="vr-prompter"></div>
+                <div class="vr-count hidden" id="vr-count">3</div>
+                <div class="vr-recdot hidden" id="vr-recdot">● REC <span id="vr-time">0.0</span> s</div>
+              </div>
+              <div class="vr-side">
+                <div class="grid2">
+                  <label>Velocidad<input type="range" id="vr-wpm" min="90" max="230" step="5" value="150" /><span class="muted tiny" id="vr-wpm-l">150 palabras/min</span></label>
+                  <label>Avance<select id="vr-mode"><option value="auto">Automático</option><option value="manual">Yo paso las frases (Espacio)</option></select></label>
+                </div>
+                <label class="inline"><input type="checkbox" id="vr-play" checked /> Reproducir el video (sin sonido) mientras leo</label>
+                <label class="inline"><input type="checkbox" id="vr-raw" checked /> Grabar sin filtros del navegador (mejor para el enhancer)</label>
+                <div class="actions wrap">
+                  <button class="primary" id="vr-rec">● Grabar</button>
+                  <button class="ghost" id="vr-rehearse">▶ Ensayar</button>
+                  <button class="ghost" id="vr-next" disabled>Siguiente frase ⏎</button>
+                  <button class="ghost" id="vr-stop" disabled>■ Detener</button>
+                </div>
+                <details class="vr-text" open><summary>Texto del guion <span class="muted tiny" id="vr-count-ph"></span></summary><ol id="vr-phrases"></ol>
+                  <span class="muted tiny">Para cambiarlo ve a Contenido. La voz grabada sigue estas frases en este orden.</span></details>
+              </div>
+            </div>
+            <div class="side-title">Tomas <span class="muted tiny">la original se conserva siempre; la mejorada sale aparte para comparar</span></div>
+            <ul id="vr-takes" class="vr-takes"></ul>
+            <div class="vr-engine" id="vr-engine"><span class="muted tiny">Revisando el motor de mejora…</span></div>
           </div>
 
           <div class="tab hidden" id="tab-ai">
@@ -446,6 +480,12 @@
     </section>
   </main>
   <div id="toast" class="hidden"></div>
+  <dialog id="style-dialog">
+    <div class="row between"><h3>Estilos de animación <span id="style-count" class="muted tiny"></span></h3><div class="row"><input id="style-search" placeholder="Buscar…" /><button type="button" class="ghost small" id="style-close">✕ Cerrar</button></div></div>
+    <div id="style-groups" class="chips"></div>
+    <div id="style-grid"></div>
+  </dialog>
   <script src="app.js"></script>
+  <script src="vrec.js"></script>
 </body>
 </html>
