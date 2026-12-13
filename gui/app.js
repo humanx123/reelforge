@@ -1712,6 +1712,7 @@ function renderPhone(st) {
     ? `🟢 Relevo encendido · ${addr[0] || 'sin Wi-Fi detectada'}${st.paired ? ' · celular emparejado ✔' : ''}`
     : '⚪ Apagado (los celulares emparejados no podrán usar esta PC).';
   $('#phone-stop').disabled = !st.running;
+  $('#web-ip').textContent = st.addresses?.[0]?.address || '127.0.0.1';
   $('#phone-addr').textContent = addr.join('  ·  ') || 'No se detectó una red Wi-Fi o Ethernet.';
 }
 let phoneTimer = null;
@@ -1735,6 +1736,8 @@ $('#phone-pair').onclick = async () => {
     }, 2000);
   } catch (e) { $('#phone-status').textContent = `✖ ${e.message}`; }
 };
+$('#web-ip-copy').onclick = async () => { try { await call('phone:copy-ip', $('#web-ip').textContent); toast('IP copiada.'); } catch (e) { fail(e); } };
+$('#web-key-copy').onclick = async () => { try { renderPhone(await call('phone:copy-key')); toast('Clave copiada. Pégala en la página web y no la compartas.'); } catch (e) { fail(e); } };
 $('#phone-stop').onclick = async () => { clearInterval(phoneTimer); $('#phone-box').classList.add('hidden'); renderPhone(await call('phone:stop')); };
 call('phone:status').then(renderPhone).catch(() => {});
 $('#llm-test').onclick = async () => {

@@ -14,6 +14,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HOME } from './config.mjs';
 import { loadVoiceConfig } from './voice.mjs';
+import { cleanFile, studioFile, ATTRIBUTION } from './voicestudio.mjs';
+import { askJson } from './llm.mjs';
 
 // Versiones fijas: lo que se revisó es lo que se instala.
 export const VE = {
@@ -32,6 +34,8 @@ const CLAUDE_FF = join(homedir(), '.claude', 'skills', 'ffmpeg-skill');
 const PY = process.env.REELFORGE_PYTHON || 'python';
 
 export const METHODS = {
+  studio: { label: 'Estudio de voz con IA', engine: 'studio' },
+  'studio-el': { label: 'Estudio de voz con IA + ElevenLabs', engine: 'studio' },
   isolate: { label: 'IA local · quitar ruido y fondo', engine: 'local' },
   dereverb: { label: 'IA local · quitar eco de la habitación', engine: 'local' },
   'el-isolate': { label: 'ElevenLabs · aislar voz', engine: 'elevenlabs' },
@@ -64,7 +68,7 @@ const lastJson = (s) => { const i = s.indexOf('{'); try { return JSON.parse(s.sl
 // Qué hay instalado. Nunca descarga nada (doctor de la skill + archivos propios).
 export async function engineStatus() {
   const el = loadVoiceConfig().providers.filter((p) => p.provider === 'elevenlabs' && p.apiKey && p.enabled !== false);
-  const s = { python: false, skill: false, ffmpegSkill: !!ffDir(), deepFilter: existsSync(BIN) && existsSync(MODEL), wpe: false, ready: { isolate: false, dereverb: false }, elevenlabs: el.length > 0, elevenVoice: el[0]?.voice || '', warnings: [], doctor: null };
+  const s = { python: false, skill: false, ffmpegSkill: !!ffDir(), deepFilter: existsSync(BIN) && existsSync(MODEL), wpe: false, ready: { isolate: true, dereverb: false }, elevenlabs: el.length > 0, elevenVoice: el[0]?.voice || '', warnings: [], doctor: null };
   try { s.python = (await run(PY, ['--version'], { timeout: 15000 })).code === 0; } catch {}
   if (!s.python) return s;
   const pkg = await run(PY, ['-c', 'import voice_enhance_skill, sys; print(voice_enhance_skill.__version__ if hasattr(voice_enhance_skill, "__version__") else "ok")'], { timeout: 20000 });
@@ -75,7 +79,7 @@ export async function engineStatus() {
     s.doctor = d ? lastJson(d.out) : null;
     for (const w of s.doctor?.warnings || []) s.warnings.push(typeof w === 'string' ? w : w.message || JSON.stringify(w));
   }
-  s.ready.isolate = !!(s.skill && s.ffmpegSkill && s.deepFilter);
+  // Quitar ruido funciona siempre: DeepFilterNet3 va incluido (src/voicelab). El motor de Python sólo hace falta para el eco.
   s.ready.dereverb = !!(s.skill && s.ffmpegSkill && s.wpe);
   return s;
 }
@@ -126,6 +130,7 @@ async function toWav(input, out) {
 }
 
 async function localEnhance(method, input, out, log) {
+  if (method === 'isolate') { log('Quitando ruido con DeepFilterNet3…'); return cleanFile(input, out); }
   const st = await engineStatus();
   if (!st.ready[method]) throw Object.assign(new Error(method === 'dereverb' && st.ready.isolate ? 'Falta nara_wpe para quitar eco. Usa «Instalar motor de mejora».' : 'El motor de mejora con IA local no está instalado. En la PC: 🎙 Voz › «Instalar motor de mejora».'), { code: 'ENGINE_UNAVAILABLE' });
   const work = join(dirname(out), `.ve-${Date.now()}`);
@@ -185,9 +190,32 @@ async function elevenEnhance(method, input, out, { voice } = {}, log) {
   throw last;
 }
 
+// 🎚 La IA decide con la skill voz-estudio. Con ElevenLabs sólo cambia quién quita el ruido; si falla, lo hace la PC.
+const ASK_MS = [180000, 60000]; // para decidir y para revisar; después, los criterios fijos de la skill
+async function studioEnhance(method, input, out, { text = '' } = {}, log) {
+  const extra = [];
+  let cleaned = '', attribution = ATTRIBUTION;
+  if (method === 'studio-el') {
+    cleaned = `${out}.el.mp3`;
+    try { attribution = (await elevenEnhance('el-isolate', input, cleaned, {}, log)).attribution; } catch (e) { cleaned = ''; extra.push(`${e.message} Usé la limpieza con IA de esta PC.`); }
+  }
+  let turn = 0;
+  const ask = (prompt) => {
+    const signal = AbortSignal.timeout(ASK_MS[Math.min(turn++, 1)]);
+    const late = new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('la IA tardó demasiado')), { once: true }));
+    return Promise.race([askJson(prompt, { signal, log }), late]);
+  };
+  try {
+    const r = await studioFile(input, out, { ask, text, cleaned, log });
+    for (const w of r.plan.why) log(`🎚 ${w}`);
+    if (!r.ai) extra.push(`La IA no respondió (${String(r.note).split('\n')[0].slice(0, 160)}). Usé los criterios fijos de la skill.`);
+    return { attribution, warnings: [...extra, ...r.warnings], why: r.plan.why, rows: r.rows, ai: r.ai, reviewed: r.reviewed };
+  } finally { if (cleaned) rmSync(cleaned, { force: true }); }
+}
+
 // input: archivo de audio; out: .mp3 a escribir. Devuelve { file, method, warnings, attribution }.
 export async function enhanceVoice(method, input, out, opts = {}, log = () => {}) {
   if (!METHODS[method]) throw new Error(`Método desconocido: ${method}`);
-  const info = METHODS[method].engine === 'local' ? await localEnhance(method, input, out, log) : await elevenEnhance(method, input, out, opts, log);
+  const info = METHODS[method].engine === 'studio' ? await studioEnhance(method, input, out, opts, log) : METHODS[method].engine === 'local' ? await localEnhance(method, input, out, log) : await elevenEnhance(method, input, out, opts, log);
   return { file: out, method, label: METHODS[method].label, ...info };
 }

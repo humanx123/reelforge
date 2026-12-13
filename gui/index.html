@@ -142,7 +142,8 @@
           </div>
 
           <div class="tab hidden" id="tab-vrec">
-            <p class="muted tiny">Graba tu propia voz leyendo el guion sobre el video y mejórala después con IA local (voice-enhance) o con tu ElevenLabs.</p>
+            <p class="muted tiny">Graba tu propia voz leyendo el guion sobre el video. Al terminar, la IA la mide, decide con la skill voz-estudio qué arreglar y la deja lista.</p>
+            <label class="inline"><input type="checkbox" id="vr-auto" checked /> Mejorar sola cada toma con IA (gratis, en esta PC)</label>
             <div class="vrec">
               <div class="vr-stage" id="vr-stage">
                 <video id="vr-video" muted playsinline preload="auto"></video>
@@ -340,6 +341,13 @@
         <div class="row">
           <button class="primary" id="phone-pair">📱 Conectar celular</button>
           <button class="ghost" id="phone-stop">⏹ Apagar relevo</button>
+        </div>
+        <div class="web-link">
+          <div class="side-title">Para la página web <span class="muted tiny">Ajustes › IP y clave API</span></div>
+          <div class="row wrap"><span class="tiny">IP</span> <code id="web-ip">—</code>
+            <button class="ghost small" id="web-ip-copy">Copiar IP</button>
+            <button class="ghost small" id="web-key-copy">Copiar clave</button></div>
+          <p class="muted tiny">Ábrela en Chrome o Edge y, cuando pregunte por tu red local, toca «Permitir». En esta misma PC la IP también puede ser 127.0.0.1.</p>
         </div>
         <div id="phone-box" class="phone-box hidden">
           <img id="phone-qr" alt="Código QR para emparejar" />

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, Menu, safeStorage, powerSaveBlocker } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, Menu, safeStorage, powerSaveBlocker, clipboard } from 'electron';
 import { existsSync, statSync, writeFileSync, copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, dirname, resolve, sep, basename } from 'node:path';
@@ -1035,11 +1035,12 @@ const handlers = {
     return [
       { id: 'own:escenas-freellmapi', name: 'escenas-freellmapi', labelEs: 'Escenas animadas con FreeLLMAPI', category: 'freellmapi',
         state: on ? `activa · potencia ${ai.power}` : 'se activa con FreeLLMAPI + motor Escenas (🧠 IA)', on },
+      { id: 'own:voz-estudio', name: 'voz-estudio', labelEs: 'Estudio de voz con IA', category: 'voz', state: 'activa en 🎙 Voz', on: true },
       { id: 'own:publicar-redes', name: 'publicar-redes', labelEs: 'Textos para publicar en redes', category: 'publicar', state: 'activa', on: true },
     ];
   },
   'skills:describe': (id) => {
-    const own = { 'own:escenas-freellmapi': 'escenas-freellmapi', 'own:publicar-redes': 'publicar-redes' }[id];
+    const own = { 'own:escenas-freellmapi': 'escenas-freellmapi', 'own:publicar-redes': 'publicar-redes', 'own:voz-estudio': 'voz-estudio' }[id];
     if (own) return readFileSync(join(APP_ROOT, 'src', 'skills-propias', own, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
     return S.skillDescription(skillById(id));
   },
@@ -1242,6 +1243,9 @@ const handlers = {
   // ReelForge Móvil: relay on the Wi-Fi + one-time pairing code (and a QR with the same data).
   'phone:status': () => PL.relayStatus(),
   'phone:pair': async () => { const st = await PL.pairPhone(); return { ...st, qr: await QR.toDataURL(st.qrText, { margin: 1, width: 260, color: { dark: '#0b0709', light: '#ffffff' } }) }; },
+  // The key goes straight to the clipboard: it is never shown in the window.
+  'phone:copy-key': async () => { clipboard.writeText(await PL.webKey()); return PL.relayStatus(); },
+  'phone:copy-ip': (ip) => { if (!/^[\d.]{7,15}$/.test(String(ip))) throw new Error('IP inválida.'); clipboard.writeText(ip); return true; },
   'phone:stop': () => PL.stopRelay(),
   // Claude Code uses the login of the `claude` CLI on this PC; this reports whether that login exists.
   'llm:claude': async () => {
@@ -1273,10 +1277,9 @@ const handlers = {
   'vrec:install': () => startTask('Instalar motor de mejora de voz', async (log) => {
     for (const x of VE.INSTALL_PLAN) log(`• ${x}`);
     const st = await VE.installEngine(log);
-    log(st.ready.isolate ? '✔ Listo: «Quitar ruido y fondo» funciona sin internet.' : '⚠ Instalado a medias: revisa los mensajes de arriba.');
-    if (st.ready.dereverb) log('✔ «Quitar eco» también está listo.');
+    log(st.ready.dereverb ? '✔ Listo: «Quitar eco» funciona sin internet.' : '⚠ Instalado a medias: revisa los mensajes de arriba.');
     for (const w of st.warnings) log(`⚠ ${w}`);
-    return st.ready.isolate ? 0 : 1;
+    return st.ready.dereverb ? 0 : 1;
   }),
   'vrec:enhance': (dir, name, method, opts = {}) => {
     VT.takeFile(dir, name);

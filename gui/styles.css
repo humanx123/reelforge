@@ -284,3 +284,8 @@ label input, label select, label textarea { color: var(--text); font-size: 14px;
 @keyframes strip { to { background-position: 100% 0; } }
 #style-close{white-space:nowrap}
 .vr-badge{white-space:nowrap;flex:none}
+.vr-why { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; margin: 4px 0; }
+.vr-why ul { margin: 4px 0; padding-left: 18px; }
+.web-link { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.web-link code { font-size: 14px; user-select: all; }
+.vr-why li { border: 0; background: none; padding: 1px 0; margin: 0; }

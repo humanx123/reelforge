@@ -97,8 +97,8 @@ export async function enhanceTake(dir, name, method, opts = {}, log = () => {}) 
   if (readSide(src).kind === 'mejorada') throw new Error('Mejora la toma original, no una ya mejorada.');
   const out = join(dirname(src), `${name.replace(/\.[^.]+$/, '')}-${method}.mp3`);
   rmSync(out, { force: true });
-  const r = await enhanceVoice(method, src, out, { voice: opts.voice || '' }, log);
-  writeFileSync(sidecar(out), JSON.stringify({ marks: readSide(src).marks || [], kind: 'mejorada', from: name, method, label: r.label, warnings: r.warnings, attribution: r.attribution }));
+  const r = await enhanceVoice(method, src, out, { voice: opts.voice || '', text: takePhrases(P.readProject(dir)).join(' ') }, log);
+  writeFileSync(sidecar(out), JSON.stringify({ marks: readSide(src).marks || [], kind: 'mejorada', from: name, method, label: r.label, warnings: r.warnings, attribution: r.attribution, why: r.why, rows: r.rows, ai: r.ai, reviewed: r.reviewed }));
   return { ...r, name: basename(out) };
 }
 

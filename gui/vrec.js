@@ -95,7 +95,11 @@ async function vrStop() {
     const r = await call('vrec:save', state.current.dir, new Uint8Array(await blob.arrayBuffer()), { marks, mime: blob.type });
     VR.info.takes = r.takes;
     renderTakes();
-    toast(`✔ Toma guardada (${r.name}). Ahora puedes mejorarla.`);
+    if ($('#vr-auto').checked) {
+      toast('✔ Toma guardada. La IA la está mejorando…');
+      const e = await task('vrec:enhance', state.current.dir, r.name, 'studio', {});
+      if (e.status === 'ok') { loadVrec(); toast('✔ Voz mejorada. Compárala con la original y elige «Usar en el reel».'); }
+    } else toast(`✔ Toma guardada (${r.name}). Ahora puedes mejorarla.`);
   } catch (e) { fail(e); }
 }
 
@@ -148,6 +152,11 @@ function renderTakes() {
       const r = await task('vrec:enhance', state.current.dir, t.name, msel.value, { voice: msel.value === 'el-voice' ? vsel.value : '' });
       if (r.status === 'ok') loadVrec();
     };
+    const studio = async (m) => {
+      if (m === 'studio-el') toast('Esto usa créditos de tu cuenta de ElevenLabs.');
+      const r = await task('vrec:enhance', state.current.dir, t.name, m, {});
+      if (r.status === 'ok') loadVrec();
+    };
     const useIt = async () => {
       try {
         const r = await call('vrec:use', state.current.dir, t.name);
@@ -172,13 +181,17 @@ function renderTakes() {
       orig ? h('div', { class: 'ab' }, h('span', { class: 'tiny muted' }, 'A · original'), h('audio', { controls: true, preload: 'none', src: vrUrl(`renders/${orig.name}`) }),
         h('span', { class: 'tiny' }, 'B · mejorada'), h('audio', { controls: true, preload: 'none', src: vrUrl(`renders/${t.name}`) }))
         : h('audio', { controls: true, preload: 'none', src: vrUrl(`renders/${t.name}`) }),
+      t.why?.length ? h('div', { class: 'vr-why' }, h('b', { class: 'tiny' }, t.ai ? `🎚 Lo que decidió la IA${t.reviewed ? ' (y revisó)' : ''}` : '🎚 Lo que se arregló'), h('ul', { class: 'tiny' }, ...t.why.map((x) => h('li', {}, x))),
+        h('div', { class: 'tiny muted' }, (t.rows || []).map(([a, b, c]) => `${a}: ${b} → ${c}`).join('   ·   '))) : null,
       t.attribution ? h('div', { class: 'tiny muted' }, `Procesado con ${t.attribution}. Es automático: escúchalo antes de usarlo.`) : null,
       ...(t.warnings || []).map((w) => h('div', { class: 'tiny vr-warn' }, `⚠ ${w}`)),
       h('div', { class: 'row wrap' },
-        t.kind !== 'mejorada' ? [msel, vsel, h('button', { class: 'ghost small', onclick: enhance }, '✨ Mejorar')] : null,
+        t.kind !== 'mejorada' ? [h('button', { class: 'primary small', onclick: () => studio('studio') }, '✨ Mejorar mi voz con IA'),
+          VR.engine?.elevenlabs ? h('button', { class: 'ghost small', title: 'ElevenLabs quita el ruido y el eco; la IA decide el resto. Gasta créditos de tu cuenta.', onclick: () => studio('studio-el') }, '✨ Con ElevenLabs') : null] : null,
         h('button', { class: 'ghost small', onclick: withVideo }, '▶ Con el video'),
         h('button', { class: use ? 'ghost small' : 'primary small', onclick: useIt, disabled: use }, use ? '✔ En uso' : '✔ Usar en el reel'),
-        h('button', { class: 'ghost small', onclick: del, disabled: use, title: 'Borrar esta toma' }, '🗑')));
+        h('button', { class: 'ghost small', onclick: del, disabled: use, title: 'Borrar esta toma' }, '🗑')),
+      t.kind !== 'mejorada' ? h('details', { class: 'tiny' }, h('summary', {}, 'Otras opciones'), h('div', { class: 'row wrap' }, msel, vsel, h('button', { class: 'ghost small', onclick: enhance }, 'Aplicar'))) : null);
   }));
 }
 
@@ -205,12 +218,12 @@ function renderEngine() {
   };
   box.replaceChildren(...[
     h('b', {}, 'Mejora con IA'),
-    h('div', { class: 'tiny' }, `${yes(st.ready.isolate)} IA local · quitar ruido y fondo (DeepFilterNet3)   ${yes(st.ready.dereverb)} IA local · quitar eco (WPE)   ${yes(st.elevenlabs)} ElevenLabs de esta PC (Configuración › Voz)`),
-    h('div', { class: 'tiny muted' }, 'IA local: skill voice-enhance de kajisho5 (MIT), revisada antes de integrarla. Funciona sin internet y nada sale de la PC. ElevenLabs usa las claves y la voz que ya configuraste aquí y gasta créditos de tu cuenta.'),
+    h('div', { class: 'tiny' }, `${yes(st.ready.isolate)} IA de esta PC · quitar ruido (DeepFilterNet3, incluido)   ${yes(st.ready.dereverb)} IA local · quitar eco (WPE)   ${yes(st.elevenlabs)} ElevenLabs de esta PC (Configuración › Voz)`),
+    h('div', { class: 'tiny muted' }, 'La IA que elegiste en 🧠 IA decide los arreglos con la skill voz-estudio: sólo recibe las mediciones y el guion, nunca tu audio. El ruido se quita en esta PC. Para el eco está la skill voice-enhance de kajisho5 (MIT), opcional. ElevenLabs usa las claves y la voz que ya configuraste aquí y gasta créditos de tu cuenta.'),
     ...(st.warnings || []).map((w) => h('div', { class: 'tiny vr-warn' }, `⚠ ${w}`)),
-    !st.python ? h('div', { class: 'tiny vr-warn' }, 'Falta Python 3.9+ (python.org) para la IA local.') : null,
-    !(st.ready.isolate && st.ready.dereverb) && st.python ? h('div', {},
-      h('div', { class: 'tiny' }, 'Instalar motor de mejora descarga:'), h('ul', { class: 'tiny' }, ...st.plan.map((x) => h('li', {}, x))),
+    !st.python ? h('div', { class: 'tiny vr-warn' }, 'Para quitar eco en esta PC falta Python 3.9+ (python.org). Lo demás ya funciona.') : null,
+    !st.ready.dereverb && st.python ? h('div', {},
+      h('div', { class: 'tiny' }, 'Para quitar eco, instalar el motor opcional descarga:'), h('ul', { class: 'tiny' }, ...st.plan.map((x) => h('li', {}, x))),
       h('button', { class: 'primary small', onclick: install }, '⬇ Instalar motor de mejora')) : null,
     h('button', { class: 'ghost small', onclick: () => loadEngine(true) }, '⟳ Revisar')].filter(Boolean));
 }

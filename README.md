@@ -63,9 +63,13 @@ Ventana nativa (Electron) con todo lo de la TUI:
 - **🎙 Voz**: ElevenLabs (rotación entre varias claves), Edge TTS o Kokoro local. Con `eleven_v3` cada frase lleva su emoción (curiosidad, asombro, seriedad, calidez), y la animación se sincroniza con la voz palabra por palabra.
 - **🎙 Voz › tu propia voz** (pestaña Voz de cada proyecto):
   - **Teleprompter con el video**: lees el texto sobre tu animación mientras grabas. Cada avance deja una marca, y las escenas y los subtítulos siguen tu ritmo.
-  - **✨ Mejorar**, siempre sobre una copia: IA local para quitar ruido y fondo (DeepFilterNet3) o eco (WPE), sin internet. También ElevenLabs, para aislar tu voz o pasarla a tu voz configurada, con las claves que ya tengas en Configuración › Voz (gasta créditos de tu cuenta).
+  - **✨ Mejorar mi voz con IA**, siempre sobre una copia: la app mide la toma (ruido, graves, claridad, eses, volumen), la IA que elegiste en 🧠 IA decide los arreglos con la skill `voz-estudio`, se aplican en esta PC y la IA revisa el antes y el después. Te explica qué cambió. Puede hacerse sola al terminar cada toma.
+    - El ruido lo quita DeepFilterNet3, incluido en la app: gratis, sin Python y sin subir tu voz. A la IA sólo le llegan las mediciones y el guion.
+    - Si la IA tarda demasiado o no responde, se usan criterios fijos y la app lo avisa.
+    - Las reglas están en `src/skills-propias/voz-estudio/SKILL.md` y puedes editarlas.
+  - **✨ Con ElevenLabs**: ElevenLabs aísla la voz y la IA decide el resto. Usa las claves que ya tengas en Configuración › Voz y gasta créditos de tu cuenta.
   - **A/B**: escuchas la original y la mejorada, y eliges con «Usar en el reel». El resultado es automático: escúchalo antes de usarlo.
-  - El motor local se instala con un botón, que antes muestra lo que va a descargar. Necesita Python 3.9 o posterior.
+  - Para quitar eco (WPE) hay un motor opcional que se instala con un botón, que antes muestra lo que va a descargar. Necesita Python 3.9 o posterior.
 - **🎨 54 estilos de animación** en 8 grupos, con vista previa en movimiento: cine, 3D, papel, dibujo a mano, cómic, píxel, retro, ciencia, datos y más.
   - Cada estilo define fondo, tipografía, ilustración, entradas y subtítulos, e indica a Claude qué skills del catálogo usar.
   - **⚡ Aplicar estilo ahora** redibuja el reel con las mismas escenas, sin gastar IA. **↩ Animación anterior** lo deshace.
@@ -99,6 +103,12 @@ reelforge skills list | install <nombre|all> | uninstall <nombre|all>
 1. En la pestaña de FreeLLMAPI toca **📱 Conectar celular**. Se enciende un relevo en tu Wi-Fi (puerto 31416) y aparece un QR con un código de 6 dígitos.
 2. En la app [ReelForge Móvil](https://github.com/humanx123/reelforge-mobile) ve a **Ajustes › Conectar con mi PC** y escanea el QR, busca la PC por Wi-Fi o escribe la dirección y el código.
 3. El celular recibe solo la dirección y la clave. El código sirve una vez y vence en 10 minutos; el relevo sólo deja pasar `/v1` con la clave de FreeLLMAPI.
+
+### Usar la página web con esta PC
+1. Toca **📱 Conectar celular** para encender el relevo. Debajo, en **Para la página web**, copia la **IP** y la **clave**.
+2. Abre <https://humanx123.github.io/reelforge-mobile/> en Chrome o Edge 142 o más nuevo, ve a **Ajustes › IP y clave API** y pégalas. Cuando el navegador pregunte por tu red local, toca **Permitir**.
+
+La clave da acceso a tu FreeLLMAPI: no la compartas.
 
 ## Skills integradas
 
@@ -140,6 +150,7 @@ Variables: `REELFORGE_HOME` (por defecto `~/ReelForge`), `REELFORGE_REPOS` (`~/.
 ## Créditos de la mejora de voz
 - [voice-enhance-skill](https://github.com/kajisho5/voice-enhance-skill) 1.1.1, de kajisho5 (MIT), y su dependencia ffmpeg-skill.
 - [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) 0.5.6, de Hendrik Schröter (MIT o Apache-2.0).
+- `src/voicelab/df.wasm` y `dfn3.bin` son DeepFilterNet3 compilado a WebAssembly desde su código oficial, con los umbrales ajustados para no tocar una voz que ya viene limpia.
 
 ## Tests
 

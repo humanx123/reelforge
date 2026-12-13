@@ -94,7 +94,7 @@ async function voiceRoute(req, res, url) {
   if (!(await authorized(req))) return json(res, 401, { error: 'Vuelve a conectar el celular con la PC.' });
   if (url.pathname === '/reelforge/voice' && req.method === 'GET') {
     const s = await engineStatus();
-    return json(res, 200, { methods: { isolate: s.ready.isolate, dereverb: s.ready.dereverb, 'el-isolate': s.elevenlabs, 'el-voice': s.elevenlabs }, labels: Object.fromEntries(Object.entries(METHODS).map(([k, v]) => [k, v.label])), warnings: s.warnings });
+    return json(res, 200, { methods: { studio: true, isolate: s.ready.isolate, dereverb: s.ready.dereverb, 'el-isolate': s.elevenlabs, 'el-voice': s.elevenlabs }, labels: Object.fromEntries(Object.entries(METHODS).map(([k, v]) => [k, v.label])), warnings: s.warnings });
   }
   if (url.pathname === '/reelforge/voice/enhance' && req.method === 'POST') {
     const method = url.searchParams.get('method') || '';
@@ -217,6 +217,12 @@ export async function pairPhone() {
 // On app start: reopen the relay if the user left it on, so paired phones keep working.
 export async function resume() {
   if (loadState().enabled && !server) await startRelay().catch(() => {});
+}
+
+// Lo que pide la página web: la dirección y la clave. Enciende el relevo porque sin él la página no llega.
+export async function webKey() {
+  await startRelay();
+  return readKey(await ensureFl());
 }
 
 export const _test = { handle, newCode: () => newCode(), get pair() { return pair; } };
