@@ -10,7 +10,7 @@ En PowerShell:
 irm https://raw.githubusercontent.com/humanx123/reelforge/main/instalar.ps1 | iex
 ```
 
-Descarga la última versión portable, comprueba su huella, la guarda en `ReelForge\app` dentro de tu carpeta de usuario y crea un acceso directo. Para actualizar, cierra ReelForge y repite el comando. Después abre **🧠 IA generativa** y elige tu motor:
+Descarga la última versión, comprueba su huella, la descomprime una sola vez en `ReelForge\app` dentro de tu carpeta de usuario y crea un acceso directo. Para actualizar, cierra ReelForge y repite el comando. Después abre **🧠 IA generativa** y elige tu motor:
 
 | Motor | Qué necesitas |
 |---|---|
