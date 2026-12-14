@@ -1660,6 +1660,7 @@ function renderLlmEngine() {
   const id = $('#llm-provider').value, info = llmCfg.directInfo[id];
   $('#llm-server').classList.toggle('hidden', id !== 'openai');
   $('#llm-max').classList.toggle('hidden', id !== 'openai');
+  $('#llm-agent').classList.toggle('hidden', id !== 'openai');
   $('#llm-direct').classList.toggle('hidden', !info);
   if (!info) return;
   const row = llmCfg.direct[id];
@@ -1683,6 +1684,7 @@ async function initLlm() {
   fillSelect($('#llm-power'), Object.entries(cfg.powers), cfg.power);
   $('#llm-closer').value = cfg.closer;
   $('#llm-budget').value = cfg.budget;
+  $('#llm-fusion').checked = cfg.fusion;
   $('#llm-note').textContent = `Motor actual: ${cfg.providers[cfg.provider].label}${cfg.direct[cfg.provider] ? ` · ${cfg.direct[cfg.provider].model}` : ''}.`;
   renderLlmEngine();
   renderFl();
@@ -1696,7 +1698,7 @@ async function initLlm() {
   }
 }
 const llmSettings = () => ({ baseUrl: $('#llm-url').value, apiKey: $('#llm-key').value, model: $('#llm-model').value,
-  engine: $('#llm-engine').value, power: $('#llm-power').value, closer: $('#llm-closer').value, budget: $('#llm-budget').value });
+  engine: $('#llm-engine').value, power: $('#llm-power').value, closer: $('#llm-closer').value, budget: $('#llm-budget').value, fusion: $('#llm-fusion').checked });
 $('#llm-save').onclick = async () => {
   try {
     const id = $('#llm-provider').value;
@@ -1727,7 +1729,7 @@ $('#llm-max').onclick = async () => {
   try {
     const r = await call('llm:max');
     await initLlm();
-    $('#llm-note').textContent = `✔ Máxima potencia: ${r.model} · escenas · ${r.budget} s de espera.${r.restarted ? ' FreeLLMAPI se reinició con la nueva espera.' : ''}`;
+    $('#llm-note').textContent = `✔ Máxima potencia: agente Claude · Opus (fusion) y ${r.model} · escenas · ${r.budget} s de espera.${r.restarted ? ' FreeLLMAPI se reinició con la nueva espera.' : ''}`;
   } catch (e) { $('#llm-note').textContent = `✖ ${e.message}`; }
 };
 async function renderFl() {

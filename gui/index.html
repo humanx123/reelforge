@@ -381,6 +381,10 @@
           <label>Texto del cierre (botón final)<input id="llm-closer" placeholder="Suscríbete para más ciencia viral" /></label>
           <label>Espera máxima por respuesta (s)<input id="llm-budget" type="number" min="45" max="600" step="15" /></label>
         </div>
+        <div id="llm-agent">
+          <label class="inline"><input type="checkbox" id="llm-fusion" checked /> ✳ Agente Claude · Opus (fusion) para ideas, guiones y escenas</label>
+          <p class="muted tiny">Varios modelos de tu servidor responden a la vez y un juez une lo mejor. Es el equivalente de FreeLLMAPI: el Opus de Anthropic sólo interviene si agregaste tu clave de Claude en el servidor. Tarda más y gasta más peticiones. Con potencia «Rápida» no se usa.</p>
+        </div>
         <p class="muted tiny">Escenas: la IA planea cada escena y ReelForge la dibuja con ilustraciones animadas, contadores, comparaciones y subtítulos sincronizados con la voz. Más potencia = más pasadas de revisión del director (tarda más, sale mejor). La espera máxima se aplica al iniciar FreeLLMAPI desde aquí.</p>
       </div>
       <div class="row">

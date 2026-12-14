@@ -314,7 +314,7 @@ export async function generateScenes(dir, meta, opts = {}, onLine = () => {}) {
   const passes = { rapida: 0, alta: 1, maxima: 2 }[power] ?? 1;
   onLine(`🎬 Motor de escenas · potencia ${power} · modelos: ${modelLabel(cfg)}`);
   const brief = String(opts.instructions || '').replace(/SINCRONÍA CON LA VOZ[\s\S]*$/, '').trim().slice(0, 2500);
-  let board = SC.normalizeBoard(await askJson(SC.storyboardPrompt(meta, { brief, power }), { signal: opts.signal, log: onLine }), meta);
+  let board = SC.normalizeBoard(await askJson(SC.storyboardPrompt(meta, { brief, power }), { signal: opts.signal, log: onLine, agent: true }), meta);
   onLine(`✔ storyboard: ${board.map((b) => b.kind).join(' · ')}`);
   for (let i = 0; i < passes; i++) {
     onLine(`🔎 Revisión de dirección ${i + 1}/${passes}…`);

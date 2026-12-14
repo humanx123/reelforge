@@ -286,7 +286,7 @@ async function generateProject(dir, { mode = 'enhance', instructions = '', creat
   let copy = {};
   if (!keep) {
     for (let i = 0; i < 2; i++) {
-      copy = await LLM.askJson(copyPrompt(meta, instructions), { signal, log });
+      copy = await LLM.askJson(copyPrompt(meta, instructions), { signal, log, agent: true });
       if (String(copy.hook || '').trim() || String(copy.script || '').trim()) break;
       log(`⚠ La respuesta no traía hook ni guion (claves: ${Object.keys(copy).join(', ') || 'ninguna'}). Reintentando…`);
     }
@@ -415,7 +415,7 @@ async function botPipeline(run, settings, log, signal) {
     const runs = BOT.listRuns();
     const recent = runs.filter((r) => r.title && r.id !== run.id).slice(0, 25).map((r) => r.title);
     const base = botBase(settings);
-    const idea = await LLM.askJson(BOT.ideaPrompt(settings, { topic: run.topic, source: run.source, recent, learned: BOT.insights(runs), handle: base.handle, extra: run.brief || '' }), { signal, log });
+    const idea = await LLM.askJson(BOT.ideaPrompt(settings, { topic: run.topic, source: run.source, recent, learned: BOT.insights(runs), handle: base.handle, extra: run.brief || '' }), { signal, log, agent: true });
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const lines = (Array.isArray(idea.script) ? idea.script : String(idea.script || '').split(/\n+/)).map(clean).filter(Boolean);
     if (!clean(idea.hook) || !lines.length) throw new Error('La IA no devolvió hook y guion para la idea.');
@@ -631,7 +631,7 @@ async function guideGenerate(log, signal) {
   const runs = BOT.listRuns();
   const recent = [...new Set([...runs.map((r) => r.title), ...g.plan.map((x) => x.title)].filter(Boolean))].slice(0, 40);
   log('🧠 La IA aplica las skills de hooks y estrategia y arma el plan…');
-  const data = await LLM.askJson(BOT.guidePrompt(settings, g, { recent, learned: BOT.insights(runs), mine, refs: refs.join('\n\n'), skills: guideSkills() }), { signal, log });
+  const data = await LLM.askJson(BOT.guidePrompt(settings, g, { recent, learned: BOT.insights(runs), mine, refs: refs.join('\n\n'), skills: guideSkills() }), { signal, log, agent: true });
   const items = (Array.isArray(data.items) ? data.items : []).filter((x) => x && (x.title || x.topic)).slice(0, g.count);
   if (!items.length) throw new Error('La IA no devolvió propuestas. Prueba otra vez.');
   const cur = BOT.loadGuide();
@@ -1120,7 +1120,7 @@ const handlers = {
   // Hook + script + CTA from the AI; the voice text is built from exactly the same words.
   'project:writeCopy': async (dir, form = {}) => {
     const meta = { ...P.readProject(dir), ...form };
-    const data = await LLM.askJson(writeCopyPrompt(meta, String(form.idea || '').trim(), chatContext(dir)));
+    const data = await LLM.askJson(writeCopyPrompt(meta, String(form.idea || '').trim(), chatContext(dir)), { agent: true });
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const hook = clean(data.hook);
     const lines = Array.isArray(data.script) ? data.script : String(data.script || '').split(/\n+/);
@@ -1227,7 +1227,7 @@ const handlers = {
     const cfg = LLM.loadLlmConfig();
     if (cfg.provider !== 'openai') throw new Error('Elige primero FreeLLMAPI como motor y guarda.');
     const model = await LLM.bestModels();
-    LLM.saveLlmConfig({ ...cfg, model, engine: 'escenas', power: 'maxima', budget: 300 });
+    LLM.saveLlmConfig({ ...cfg, model, engine: 'escenas', power: 'maxima', budget: 300, fusion: true });
     return { model, budget: 300, restarted: false };
   },
   'llm:direct-models': (id, key) => { if (!DIRECT[id]) throw new Error('Motor desconocido.'); return LLM.listDirect(id, key); },

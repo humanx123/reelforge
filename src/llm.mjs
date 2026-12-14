@@ -14,7 +14,7 @@ export const LLM_PROVIDERS = {
   anthropic: { label: 'Claude con clave API' },
   chatgpt: { label: 'ChatGPT con clave API' },
 };
-const DEFAULTS = { provider: 'claude', baseUrl: 'http://127.0.0.1:3001/v1', apiKey: '', model: 'auto', engine: 'escenas', power: 'alta', closer: 'Suscríbete para más ciencia viral', budget: 150 };
+const DEFAULTS = { provider: 'claude', baseUrl: 'http://127.0.0.1:3001/v1', apiKey: '', model: 'auto', engine: 'escenas', power: 'alta', closer: 'Suscríbete para más ciencia viral', budget: 150, fusion: true };
 // Keys of the direct engines, kept apart from the server's so switching engines never loses or mixes them.
 const directRows = (d, prev = {}) => Object.fromEntries(Object.keys(DIRECT).map((id) => [id, {
   apiKey: String(d?.[id]?.apiKey || '').trim() || prev[id]?.apiKey || '',
@@ -42,6 +42,7 @@ export function loadLlmConfig() {
       power: pick(c.power, POWERS, DEFAULTS.power),
       closer: String(c.closer ?? DEFAULTS.closer).trim().slice(0, 80),
       budget: Math.max(45, Math.min(600, Number(c.budget) || DEFAULTS.budget)),
+      fusion: c.fusion !== false,
     };
   } catch {
     return { ...DEFAULTS, direct: directRows() };
@@ -68,6 +69,7 @@ export function saveLlmConfig(input) {
     power: pick(input.power, POWERS, prev.power),
     closer: String(input.closer ?? prev.closer).trim().slice(0, 80),
     budget: Math.max(45, Math.min(600, Number(input.budget) || prev.budget)),
+    fusion: typeof input.fusion === 'boolean' ? input.fusion : prev.fusion,
   };
   if (isDirect(cfg.provider)) {
     const bad = keyProblem(cfg.provider, cfg.direct[cfg.provider].apiKey);
@@ -114,7 +116,7 @@ export async function testLlm() {
   const j = await r.json().catch(() => null);
   if (!j || !Array.isArray(j.data)) throw new Error(`${cfg.baseUrl}/models no devolvió una lista de modelos: revisa que la dirección termine en /v1.`);
   if (!j.data.length) throw new Error('El servidor responde pero no tiene modelos disponibles: revisa los proveedores en su panel.');
-  return { ok: true, detail: `Conectado · ${j.data.length} modelos disponibles` };
+  return { ok: true, detail: `Conectado · ${j.data.length} modelos disponibles${agentWanted(cfg) ? (canFuse(j.data) ? ' · agente Claude · Opus (fusion) listo' : ' · este servidor no ofrece fusion') : ''}` };
 }
 
 // The chat runs the `claude` CLI (it needs its web and file tools). With FreeLLMAPI selected, the CLI is pointed at
@@ -144,17 +146,62 @@ export function modelChain(model) {
   return list.length ? list : ['auto'];
 }
 
-// One text completion. Returns the raw string.
+// The «Claude · Opus» agent: FreeLLMAPI's `fusion`, where several models answer at once and a judge joins the best of
+// each one. Used for the texts that decide a reel (idea, script, storyboard); corrections use the normal models.
+export const FUSION = 'fusion';
+const FUSION_WAIT = 290000; // Node gives up on a silent answer at 300 s
+const agentWanted = (cfg) => cfg.provider === 'openai' && cfg.fusion && cfg.power !== 'rapida' && modelChain(cfg.model).at(-1) === 'auto';
+const canFuse = (list) => list.some((m) => m.id === FUSION && m.available !== false);
+const fuses = new Map();
+async function agentReady(cfg) {
+  if (!agentWanted(cfg)) return false;
+  const was = fuses.get(cfg.baseUrl);
+  if (was && Date.now() - was.at < 600000) return was.ok;
+  try {
+    const r = await fetch(`${cfg.baseUrl}/models`, { headers: headers(cfg), signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return false;
+    const ok = canFuse((await r.json()).data || []);
+    fuses.set(cfg.baseUrl, { at: Date.now(), ok });
+    return ok;
+  } catch { return false; }
+}
+async function askAgent(cfg, prompt, signal) {
+  const limit = AbortSignal.timeout(FUSION_WAIT);
+  const r = await fetch(`${cfg.baseUrl}/chat/completions`, {
+    method: 'POST', headers: headers(cfg), signal: signal ? AbortSignal.any([signal, limit]) : limit,
+    body: JSON.stringify({ model: FUSION, messages: [{ role: 'user', content: prompt }], temperature: 0.8 }),
+  });
+  if (!r.ok) throw new Error(`respondió ${r.status}`);
+  const text = (await r.json())?.choices?.[0]?.message?.content;
+  if (!text) throw new Error('respuesta vacía');
+  return { text, via: (r.headers.get('x-routed-via') || '').replace(/^fusion\((.*)\)$/, '$1').replace(' -> ', ' · juez: ') };
+}
+
+// One text completion. Returns the raw string. `agent`: the fusion agent goes first, if the server has it.
 // Free providers behind FreeLLMAPI often answer "busy" (429/502/503/504) or time out; each new attempt lets
 // FreeLLMAPI route to another model or wait out the cooldown, so those are retried a few times before failing.
 export const RETRY_WAITS = [6000, 15000, 30000];
 const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
 
-export async function completeText(prompt, { signal, log = () => {}, waits = RETRY_WAITS } = {}) {
+export async function completeText(prompt, { signal, log = () => {}, waits = RETRY_WAITS, agent = false } = {}) {
   // The FreeLLMAPI desktop app on this PC is started on demand (and its key refreshed) if it is off.
   const first = loadLlmConfig();
   const direct = isDirect(first.provider) && DIRECT[first.provider];
   if (!direct) await (await import('./freellm.mjs')).ensureLocal().catch(() => {});
+  if (agent) {
+    const cfg = loadLlmConfig();
+    if (await agentReady(cfg)) {
+      log('✳ Agente Claude · Opus (fusion): varios modelos escriben y un juez une lo mejor…');
+      try {
+        const { text, via } = await askAgent(cfg, prompt, signal);
+        if (via) log(`  ✔ ${via}`);
+        return text;
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        log(`  ↻ el agente no pudo (${e.name === 'TimeoutError' ? 'tardó demasiado' : e.message}); sigo con ${modelChain(cfg.model)[0]}…`);
+      }
+    }
+  }
   let lastErr;
   for (let attempt = 0; attempt <= waits.length; attempt++) {
     if (attempt) {
@@ -210,9 +257,9 @@ Los proveedores gratuitos de FreeLLMAPI están saturados. Agrega claves propias 
 // Same contract as askClaudeJson: a prompt that must answer with one JSON object.
 // Some free models answer with prose around the JSON. The first answer is parsed as-is; if that fails, the
 // request is repeated once with a stricter instruction, and the error shows what came back.
-export async function askJson(prompt, { signal, log } = {}) {
+export async function askJson(prompt, { signal, log, agent } = {}) {
   if (loadLlmConfig().provider === 'claude') return askClaudeJson(prompt, { signal });
-  const first = await completeText(prompt, { signal, log });
+  const first = await completeText(prompt, { signal, log, agent });
   try {
     return parseJsonObject(first);
   } catch {
@@ -230,11 +277,13 @@ IMPORTANTE: responde únicamente con el objeto JSON, sin texto antes ni después
 // The strongest models the server has available right now, best first, ending in "auto" as the safety net.
 // Ranked by family; models the server reports as unavailable (no key, paused) are skipped.
 const RANK = [/fable|opus/i, /nemotron.*ultra|deepseek.*(v4|r2)|kimi.*k[23]|qwen3.*(235|480)|gpt-?5|gemini.*(pro|3)/i, /sonnet|mistral.*large|llama.*(4|3\.3.*70)|glm.*4\.[5-9]|gpt-oss-120/i];
+// FreeLLMAPI lists the Claude slots too (claude-opus-4-5…): names routed to another model, with no status of their own.
+const slot = (m) => /^claude-(opus|sonnet|haiku)-4-5$/.test(m.id) && m.owned_by === 'freellmapi' && !m.execution_status;
 export async function bestModels(max = 4) {
   const cfg = loadLlmConfig();
   const r = await fetch(`${cfg.baseUrl}/models`, { headers: headers(cfg), signal: AbortSignal.timeout(10000) });
   if (!r.ok) throw new Error(`El servidor de IA respondió ${r.status} al listar modelos.`);
-  const list = ((await r.json()).data || []).filter((m) => m.id && m.available !== false && m.id !== 'auto');
+  const list = ((await r.json()).data || []).filter((m) => m.id && m.available !== false && m.id !== 'auto' && !slot(m));
   const score = (id) => { if (/flash|mini|lite|nano|small|tiny|[0-9]b/i.test(id)) return 9; const i = RANK.findIndex((re) => re.test(id)); return i < 0 ? 9 : i; };
   const top = list.map((m) => m.id).sort((a, b) => score(a) - score(b)).filter((id) => score(id) < 9).slice(0, max);
   return [...top, 'auto'].join(', ');

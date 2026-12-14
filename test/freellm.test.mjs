@@ -101,3 +101,32 @@ test('scene engine: board is cleaned and the page keeps every phrase', async () 
   assert.deepEqual(G.missingPhrases(html, meta), []);
   assert.match(html, /Suscríbete para más ciencia viral/);
 });
+
+test('the Opus agent: fusion first, then the normal models', async () => {
+  const seen = [];
+  let fusion = 200;
+  const srv = createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'auto' }, { id: 'fusion', available: true }, { id: 'claude-opus-4-5', owned_by: 'freellmapi' }, { id: 'deepseek-v4', execution_status: 'ready' }] }));
+      const m = JSON.parse(b).model; seen.push(m);
+      if (m === 'fusion') { res.statusCode = fusion; res.setHeader('x-routed-via', 'fusion(a+b -> c)'); }
+      res.end(JSON.stringify({ choices: [{ message: { content: m === 'fusion' && fusion === 201 ? 'sin json' : `{"m":"${m}"}` } }] }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = { provider: 'openai', baseUrl: `http://127.0.0.1:${srv.address().port}/v1`, apiKey: 'k', model: 'deepseek-v4, auto', power: 'alta', fusion: true };
+  const run = async (cfg, opts = { agent: true }) => { seen.length = 0; LLM.saveLlmConfig({ ...base, ...cfg }); return [(await LLM.askJson('x', opts)).m, ...seen]; };
+  const lines = [];
+  assert.deepEqual(await run({}, { agent: true, log: (l) => lines.push(l) }), ['fusion', 'fusion']);
+  assert.match(lines.join('\n'), /a\+b · juez: c/);
+  assert.deepEqual(await run({}, {}), ['deepseek-v4', 'deepseek-v4']); // corrections
+  assert.deepEqual(await run({ fusion: false }), ['deepseek-v4', 'deepseek-v4']);
+  assert.deepEqual(await run({ power: 'rapida' }), ['deepseek-v4', 'deepseek-v4']);
+  assert.deepEqual(await run({ model: 'deepseek-v4' }), ['deepseek-v4', 'deepseek-v4']); // one exact model
+  for (fusion of [400, 502, 201]) assert.deepEqual(await run({}), ['deepseek-v4', 'fusion', 'deepseek-v4']);
+  assert.match((await LLM.testLlm()).detail, /agente Claude · Opus \(fusion\) listo/);
+  assert.equal(await LLM.bestModels(), 'deepseek-v4, auto'); // the Opus slot is not a model
+  assert.equal(LLM.saveLlmConfig({ ...base, fusion: undefined }).fusion, true);
+  srv.close();
+});

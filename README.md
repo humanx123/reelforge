@@ -103,7 +103,11 @@ Ventana nativa (Electron) con todo lo de la TUI:
     - Elige cómo se arma la animación. **Escenas** es lo recomendado: la IA planea, ReelForge dibuja. **Libre** deja que la IA escriba todo el HTML.
     - Fija la potencia: rápida, alta o máxima, según cuántas revisiones de dirección se hacen.
     - Define el texto del botón final y la espera máxima por respuesta.
-    - **⚡ Máxima potencia** elige solo los modelos más fuertes que tu servidor tenga disponibles.
+    - **⚡ Máxima potencia** elige solo los modelos más fuertes que tu servidor tenga disponibles y activa el agente.
+  - **✳ Agente Claude · Opus (fusion)**, activado por defecto con FreeLLMAPI:
+    - Guiones, ideas, storyboard y textos los escriben varios modelos a la vez y un juez une lo mejor. Las correcciones usan un solo modelo.
+    - Es el equivalente de FreeLLMAPI, no el Opus de Anthropic, que sólo participa si agregas tu clave de Claude al servidor.
+    - Tarda más y gasta unas 4 peticiones por respuesta. Si falla, ReelForge sigue con tus modelos de siempre. Se apaga en 🧠 IA.
   - **Skill propia `escenas-freellmapi`** (en 🧩 Skills › ReelForge · skills propias):
     - Pide a la IA un storyboard por frase y lo dibuja con escenas de tipo hook, dato con contador, comparación con barras, lista, proceso, aviso de salud y cierre.
     - Las escenas tienen ilustraciones que se trazan solas, subtítulos karaoke sincronizados con la voz y fondos en movimiento.
