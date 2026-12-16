@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { enhanceVoice, engineStatus, METHODS } from './voiceenhance.mjs';
+import { vsVoices, vsSpeak } from './vstudio.mjs';
 import { HOME } from './config.mjs';
 import { flPort, isUp, start, findExe, readKey } from './freellm.mjs';
 
@@ -95,6 +96,24 @@ async function voiceRoute(req, res, url) {
   if (url.pathname === '/reelforge/voice' && req.method === 'GET') {
     const s = await engineStatus();
     return json(res, 200, { methods: { studio: true, isolate: s.ready.isolate, dereverb: s.ready.dereverb, 'el-isolate': s.elevenlabs, 'el-voice': s.elevenlabs }, labels: Object.fromEntries(Object.entries(METHODS).map(([k, v]) => [k, v.label])), warnings: s.warnings });
+  }
+  // Voces de VoiceStudio de esta PC: el celular las lista y pide audio con ellas (texto → MP3 en base64).
+  if (url.pathname === '/reelforge/voice/pc' && req.method === 'GET') {
+    return json(res, 200, { voices: await vsVoices() });
+  }
+  if (url.pathname === '/reelforge/voice/pc/hablar' && req.method === 'POST') {
+    let j;
+    try { j = JSON.parse((await readBuffer(req, 64 * 1024)).toString('utf8')); } catch { return json(res, 400, { error: 'No llegó el texto.' }); }
+    const voice = String(j.voice || '');
+    const text = String(j.text || '').replace(/\s+/g, ' ').trim();
+    if (!/^[\w.:-]{1,80}$/.test(voice)) return json(res, 400, { error: 'Elige una voz de VoiceStudio.' });
+    if (!text || text.length > 2000) return json(res, 400, { error: 'El texto va de 1 a 2000 caracteres.' });
+    try {
+      const buf = await vsSpeak({ voice, text });
+      return json(res, 200, { audio: buf.toString('base64'), mime: 'audio/mpeg' });
+    } catch (e) {
+      return json(res, 502, { error: e.message });
+    }
   }
   if (url.pathname === '/reelforge/voice/enhance' && req.method === 'POST') {
     const method = url.searchParams.get('method') || '';

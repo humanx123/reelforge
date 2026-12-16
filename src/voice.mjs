@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { HOME } from './config.mjs';
+import { vsSpeak, vsVoices, VS_LABEL } from './vstudio.mjs';
 
 export const VOICE_FILE = join(HOME, 'voice.json');
 const KOKORO_DIR = join(HOME, 'voices', 'kokoro');
@@ -186,6 +187,15 @@ export const PROVIDERS = {
       return Buffer.from(await r.arrayBuffer());
     },
   },
+  // Perfiles de voz de VoiceStudio en esta PC: sin clave; el perfil se elige de la lista (voice:list).
+  voicestudio: {
+    label: VS_LABEL,
+    defaultVoice: '',
+    defaultModel: 'tts-1',
+    keyHint: 'sin clave: VoiceStudio abierto en esta PC (localhost:3900)',
+    noKey: true,
+    synth: ({ voice, model, text }) => vsSpeak({ voice, model, text }),
+  },
   openai: {
     label: 'OpenAI TTS',
     defaultVoice: 'alloy',
@@ -275,6 +285,9 @@ function isSpanishVoice(v) {
 
 export async function listVoices() {
   const groups = [{ provider: 'edge', label: PROVIDERS.edge.label, voices: EDGE_VOICES }, { provider: 'kokoro', label: PROVIDERS.kokoro.label, voices: KOKORO_VOICES }];
+  // VoiceStudio sólo aparece si está abierto; sus perfiles son las voces que el usuario clonó allí.
+  const vs = await vsVoices();
+  if (vs.length) groups.push({ provider: 'voicestudio', label: PROVIDERS.voicestudio.label, voices: vs.map((v) => ({ id: v.id, name: `${v.name} · VoiceStudio` })) });
   const el = loadVoiceConfig().providers.find((p) => p.provider === 'elevenlabs' && p.apiKey);
   if (!el) return { groups, error: 'ElevenLabs sin clave: solo aparece la voz local.' };
   try {
@@ -301,7 +314,7 @@ export function usableProviders() {
     .map(([k, v]) => ({ provider: k, apiKey: '', voice: v.defaultVoice, model: v.defaultModel, enabled: true }));
   // A model left over from another provider (e.g. "rate=+0%" of Microsoft) is not valid for ElevenLabs: use its default.
   const fixModel = (p) => (p.provider === 'elevenlabs' && !/^eleven_/.test(p.model || '') ? { ...p, model: PROVIDERS.elevenlabs.defaultModel } : p);
-  return [...rows, ...missingLocal].map(fixModel).filter((p) => p.enabled && PROVIDERS[p.provider] && (PROVIDERS[p.provider].local || p.apiKey));
+  return [...rows, ...missingLocal].map(fixModel).filter((p) => p.enabled && PROVIDERS[p.provider] && (PROVIDERS[p.provider].local || PROVIDERS[p.provider].noKey || p.apiKey));
 }
 
 // pick = { provider, voice } chooses the voice for this narration; if it fails, the other providers are the fallback,

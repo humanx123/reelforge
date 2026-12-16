@@ -26,6 +26,7 @@ const FL = await import('../src/freellm.mjs');
 const { DIRECT } = await import('../src/direct.mjs');
 const PL = await import('../src/phonelink.mjs');
 const VE = await import('../src/voiceenhance.mjs');
+const { vsVoices } = await import('../src/vstudio.mjs');
 const VT = await import('../src/voicetakes.mjs');
 const QR = (await import('qrcode')).default;
 const S = await import('../src/skills.mjs');
@@ -1030,18 +1031,21 @@ const handlers = {
       skills: r.skills.map((s) => ({ id: s.id, name: s.name, category: s.category, labelEs: s.labelEs, installed: S.isInstalled(s) })),
     })),
   // ReelForge's own skills: built in, always on, nothing to clone or install.
-  'skills:own': () => {
+  'skills:own': async () => {
     const ai = LLM.loadLlmConfig();
     const on = ai.provider !== 'claude' && ai.engine === 'escenas';
+    const vs = await vsVoices();
     return [
       { id: 'own:escenas-freellmapi', name: 'escenas-freellmapi', labelEs: 'Escenas animadas con tu IA', category: 'freellmapi',
         state: on ? `activa · potencia ${ai.power}` : 'se activa con FreeLLMAPI, Claude API o ChatGPT + motor Escenas (🧠 IA)', on },
       { id: 'own:voz-estudio', name: 'voz-estudio', labelEs: 'Estudio de voz con IA', category: 'voz', state: 'activa en 🎙 Voz', on: true },
+      { id: 'own:voz-clonada', name: 'voz-clonada', labelEs: 'Voz clonada con VoiceStudio', category: 'voz',
+        state: vs.length ? `activa · ${vs.length} voz${vs.length === 1 ? '' : 'es'} en VoiceStudio` : 'abre VoiceStudio en esta PC y crea un perfil de voz', on: vs.length > 0 },
       { id: 'own:publicar-redes', name: 'publicar-redes', labelEs: 'Textos para publicar en redes', category: 'publicar', state: 'activa', on: true },
     ];
   },
   'skills:describe': (id) => {
-    const own = { 'own:escenas-freellmapi': 'escenas-freellmapi', 'own:publicar-redes': 'publicar-redes', 'own:voz-estudio': 'voz-estudio' }[id];
+    const own = { 'own:escenas-freellmapi': 'escenas-freellmapi', 'own:publicar-redes': 'publicar-redes', 'own:voz-estudio': 'voz-estudio', 'own:voz-clonada': 'voz-clonada' }[id];
     if (own) return readFileSync(join(APP_ROOT, 'src', 'skills-propias', own, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
     return S.skillDescription(skillById(id));
   },

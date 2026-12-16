@@ -79,7 +79,8 @@ Ventana nativa (Electron) con todo lo de la TUI:
   - **Cola por picos de audiencia**: cada video sale cuando el anterior ya pasó su pico.
   - **Publicación programada**.
   - **Botón ⏻ Activar / ⏸ Pausar bot**: con la app abierta, el bot trabaja y publica solo. Windows no suspende la app, y un vigilante revisa cada 2 min que el ciclo siga vivo, cancela tareas colgadas y devuelve a su lugar las subidas que quedaron a medias.
-- **🎙 Voz**: ElevenLabs (rotación entre varias claves), Edge TTS o Kokoro local. Con `eleven_v3` cada frase lleva su emoción (curiosidad, asombro, seriedad, calidez), y la animación se sincroniza con la voz palabra por palabra.
+- **🎙 Voz**: ElevenLabs (rotación entre varias claves), Edge TTS, Kokoro local o tu voz clonada en VoiceStudio. Con `eleven_v3` cada frase lleva su emoción (curiosidad, asombro, seriedad, calidez), y la animación se sincroniza con la voz palabra por palabra.
+- **🎙 Voz clonada con VoiceStudio**: si tienes [VoiceStudio](https://github.com/hyqskevin/VoiceStudio) abierto en esta PC, tus perfiles aparecen en la lista de voces como «· VoiceStudio» y leen el guion sin claves ni nube. ReelForge no incluye VoiceStudio: le habla por su API local (`localhost:3900`, o la que indiques en `VOICESTUDIO_URL`). Si está cerrado, se usa la siguiente voz. La guía está en la skill propia `voz-clonada`.
 - **🎙 Voz › tu propia voz** (pestaña Voz de cada proyecto):
   - **Teleprompter con el video**: lees el texto sobre tu animación mientras grabas. Cada avance deja una marca, y las escenas y los subtítulos siguen tu ritmo.
   - **✨ Mejorar mi voz con IA**, siempre sobre una copia: la app mide la toma (ruido, graves, claridad, eses, volumen), la IA que elegiste en 🧠 IA decide los arreglos con la skill `voz-estudio`, se aplican en esta PC y la IA revisa el antes y el después. Te explica qué cambió. Puede hacerse sola al terminar cada toma.
@@ -127,7 +128,8 @@ reelforge skills list | install <nombre|all> | uninstall <nombre|all>
 ## Conectar el celular (ReelForge Móvil)
 1. En la pestaña de FreeLLMAPI toca **📱 Conectar celular**. Se enciende un relevo en tu Wi-Fi (puerto 31416) y aparece un QR con un código de 6 dígitos.
 2. En la app [ReelForge Móvil](https://github.com/humanx123/reelforge-mobile) ve a **Ajustes › Conectar con mi PC** y escanea el QR, busca la PC por Wi-Fi o escribe la dirección y el código.
-3. El celular recibe solo la dirección y la clave. El código sirve una vez y vence en 10 minutos; el relevo sólo deja pasar `/v1` con la clave de FreeLLMAPI.
+3. El celular recibe solo la dirección y la clave. El código sirve una vez y vence en 10 minutos; el relevo sólo deja pasar `/v1` y las rutas de voz de ReelForge, siempre con la clave de FreeLLMAPI.
+4. **Voz de tu PC en el celular**: con VoiceStudio abierto en la PC, la app móvil muestra «🎙 Voz de mi PC (VoiceStudio)» en el paso de voz. La PC lee el guion con tu voz y el teléfono recibe el MP3.
 
 ### Usar la página web con esta PC
 1. Toca **📱 Conectar celular** para encender el relevo. Debajo, en **Para la página web**, copia la **IP** y la **clave**.
@@ -176,6 +178,9 @@ Variables: `REELFORGE_HOME` (por defecto `~/ReelForge`), `REELFORGE_REPOS` (`~/.
 - [voice-enhance-skill](https://github.com/kajisho5/voice-enhance-skill) 1.1.1, de kajisho5 (MIT), y su dependencia ffmpeg-skill.
 - [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) 0.5.6, de Hendrik Schröter (MIT o Apache-2.0).
 - `src/voicelab/df.wasm` y `dfn3.bin` son DeepFilterNet3 compilado a WebAssembly desde su código oficial, con los umbrales ajustados para no tocar una voz que ya viene limpia.
+
+## VoiceStudio
+[VoiceStudio](https://github.com/hyqskevin/VoiceStudio), de hyqskevin, es AGPL-3.0 y su modelo por defecto (OmniVoice) tiene pesos de uso no comercial. ReelForge no lo incluye, copia ni modifica: sólo usa su API local cuando tú lo instalas y lo abres. Clona sólo tu voz o la de quien te dé permiso, y revisa la licencia del modelo antes de vender reels con esa voz.
 
 ## Tests
 
