@@ -329,12 +329,15 @@
       <p class="muted">Elige en <b>Motor</b> quién escribe tus textos y planea tus reels: <b>Claude Code</b> con tu suscripción, <b>FreeLLMAPI</b> gratis en este equipo (o tu propio servidor), o <b>Claude</b> y <b>ChatGPT</b> directo con tu clave API. Las claves se guardan solo en este equipo.</p>
       <div id="fl-card" class="card fl-card">
         <div class="row between"><div><b>⚡ FreeLLMAPI en este equipo</b><div id="fl-status" class="tiny muted">Revisando…</div></div></div>
-        <p class="muted tiny">Un clic lo descarga de su GitHub oficial (verificado con su huella SHA-256), lo instala solo para tu usuario, lo enciende y configura ReelForge con su dirección local (127.0.0.1) y su clave propia. Si está apagado cuando ReelForge lo necesita, se enciende solo.</p>
+        <ul id="fl-steps" class="fl-steps"></ul>
+        <p class="muted tiny">«Dejar listo» hace todo: lo descarga de su GitHub oficial (verificado con su huella SHA-256) si falta, lo instala solo para tu usuario, enciende su servidor local (127.0.0.1) y conecta ReelForge con su clave propia. Después solo falta agregar en su panel al menos una clave gratis de un proveedor. Se enciende solo al abrir ReelForge y cuando una tarea lo necesita.</p>
         <div class="row">
-          <button class="primary" id="fl-setup">⚡ Instalar y configurar FreeLLMAPI</button>
+          <button class="primary" id="fl-setup">⚡ Dejar listo FreeLLMAPI</button>
+          <button class="ghost" id="fl-keys">🔑 Agregar claves de proveedores</button>
+          <button class="ghost" id="fl-test">🔌 Probar conexión</button>
           <button class="ghost" id="fl-start">▶ Encender</button>
-          <button class="ghost" id="fl-dash">🌐 Abrir panel (claves de proveedores)</button>
         </div>
+        <div id="fl-note" class="tiny muted"></div>
       </div>
       <div id="phone-card" class="card fl-card phone-card">
         <div class="row between"><div><b>📱 Conectar celular (ReelForge Móvil)</b><div id="phone-status" class="tiny muted">Apagado.</div></div></div>

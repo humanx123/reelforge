@@ -1735,21 +1735,52 @@ $('#llm-max').onclick = async () => {
 async function renderFl() {
   const st = await call('fl:status').catch(() => null);
   if (!st) return;
-  $('#fl-status').textContent = !st.installed
-    ? 'No está instalado.'
-    : `${st.running ? '🟢 Encendido' : '⚪ Apagado'} · ${st.baseUrl}${st.linked ? ' · vinculado con ReelForge ✔' : ' · aún no vinculado'}`;
-  $('#fl-setup').textContent = st.installed ? (st.linked ? '🔄 Volver a configurar' : '⚡ Configurar FreeLLMAPI') : '⚡ Instalar y configurar FreeLLMAPI';
+  const hasModels = st.models > 0;
+  const steps = [
+    [st.installed, st.installed ? 'Instalado' : 'Sin instalar'],
+    [st.running, st.running ? `Servidor encendido · puerto ${st.port}` : 'Servidor apagado'],
+    [st.linked, st.linked ? 'Conectado con ReelForge' : 'Sin conectar con ReelForge'],
+    [hasModels, st.models == null ? 'Proveedores: enciéndelo y conéctalo para revisar' : hasModels ? `Proveedores listos · ${st.models} modelos` : 'Faltan claves de proveedores (0 modelos)'],
+  ];
+  // The first missing step is the one to act on.
+  const firstTodo = steps.findIndex(([ok]) => !ok);
+  $('#fl-steps').replaceChildren(...steps.map(([ok, label], i) => {
+    const li = document.createElement('li');
+    li.className = ok ? 'ok' : i === firstTodo ? 'todo' : '';
+    li.textContent = `${ok ? '✔' : i === firstTodo ? '➜' : '○'} ${label}`;
+    return li;
+  }));
+  const ready = st.installed && st.running && st.linked && hasModels;
+  $('#fl-status').textContent = ready ? `🟢 Listo: ReelForge trabaja con FreeLLMAPI en ${st.baseUrl}` : `${st.running ? '🟢 Encendido' : '⚪ Apagado'} · ${st.baseUrl}`;
+  $('#fl-setup').textContent = ready ? '🔄 Volver a configurar' : st.installed ? '⚡ Dejar listo FreeLLMAPI' : '⚡ Instalar y dejar listo FreeLLMAPI';
+  $('#fl-setup').className = ready || (st.linked && st.running && !hasModels) ? 'ghost' : 'primary';
+  // Once linked, adding provider keys is the step that matters: make it the main button.
+  $('#fl-keys').className = st.linked && st.running && !hasModels ? 'primary' : 'ghost';
+  $('#fl-keys').disabled = !st.installed;
   $('#fl-start').disabled = !st.installed || st.running;
-  $('#fl-dash').disabled = !st.running;
+  $('#fl-start').hidden = st.running;
+  $('#fl-test').disabled = !st.linked;
 }
 const flTask = async (ch) => {
   $('#fl-status').textContent = 'Trabajando… (mira el registro de abajo)';
+  $('#fl-note').textContent = '';
   const id = await call(ch);
   state.taskEnd[id] = () => initLlm();
 };
 $('#fl-setup').onclick = () => flTask('fl:setup');
 $('#fl-start').onclick = () => flTask('fl:start');
-$('#fl-dash').onclick = () => call('fl:dashboard');
+$('#fl-keys').onclick = async () => {
+  const st = await call('fl:status').catch(() => null);
+  if (st && !st.running) { $('#fl-note').textContent = '▶ Encendiendo FreeLLMAPI para abrir su panel…'; await call('fl:test').catch(() => {}); }
+  call('fl:dashboard');
+  $('#fl-note').textContent = '🔑 En el panel ve a «Keys» y pega una clave gratis (Groq: console.groq.com/keys · Google: aistudio.google.com/apikey). Luego vuelve y pulsa «🔌 Probar conexión».';
+};
+$('#fl-test').onclick = async () => {
+  $('#fl-note').textContent = '🔌 Probando…';
+  const r = await call('fl:test').catch((e) => ({ ok: false, detail: e.message }));
+  $('#fl-note').textContent = r.ok ? `✔ ${r.detail}` : `✖ ${r.detail}`;
+  renderFl();
+};
 function renderPhone(st) {
   const addr = (st.addresses || []).map((a) => `http://${a.address}:${st.port}/v1`);
   $('#phone-status').textContent = st.running

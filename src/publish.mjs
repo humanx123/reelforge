@@ -6,7 +6,7 @@ import { existsSync, openAsBlob, readFileSync, renameSync, writeFileSync } from 
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { HOME } from './config.mjs';
+import { HOME, writeFileAtomic } from './config.mjs';
 
 export const PUBLISH_FILE = join(HOME, 'publish.json');
 export const NETWORKS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
@@ -35,8 +35,7 @@ function load() {
   } catch { return { youtube: {}, meta: {} }; }
 }
 function writeJson(file, data) {
-  writeFileSync(file + '.tmp', JSON.stringify(data, null, 2));
-  renameSync(file + '.tmp', file);
+  writeFileAtomic(file, JSON.stringify(data, null, 2));
 }
 
 // What the GUI may see: names and ids, never a secret.

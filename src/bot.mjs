@@ -3,7 +3,7 @@
 // the schedule. The steps that run tools (generate, render, upload) live in gui/main.mjs and reuse the app's own.
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOME } from './config.mjs';
+import { HOME, writeFileAtomic } from './config.mjs';
 
 export const BOT_FILE = join(HOME, 'bot.json');
 export const PRIVACY = ['private', 'unlisted', 'public'];
@@ -37,8 +37,7 @@ function readAll() {
   } catch { return { settings: { ...DEFAULT_SETTINGS }, runs: [], guide: normalizeGuide() }; }
 }
 function writeAll(data) {
-  writeFileSync(BOT_FILE + '.tmp', JSON.stringify(data, null, 2));
-  renameSync(BOT_FILE + '.tmp', BOT_FILE);
+  writeFileAtomic(BOT_FILE, JSON.stringify(data, null, 2));
 }
 
 const NETS = ['youtube', 'instagram', 'facebook'];

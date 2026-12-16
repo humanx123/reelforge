@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync, readdirSync, statSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { PROJECTS_DIR, PRESETS, GSAP_FILE, HOME } from './config.mjs';
+import { PROJECTS_DIR, PRESETS, GSAP_FILE, HOME, writeFileAtomic } from './config.mjs';
 
 // Fonts a theme may use. Custom themes store the key, never raw CSS, so nothing unsafe reaches index.html.
 export const THEME_FONTS = {
@@ -65,10 +65,7 @@ export function saveCustomTheme({ name, ground, ink, accent, fontKey }) {
   if (!THEME_FONTS[fontKey]) throw new Error('Fuente no válida.');
   const all = readCustomFile();
   all[key] = { ground, ink, accent, fontKey };
-  mkdirSync(HOME, { recursive: true });
-  const tmp = CUSTOM_FILE + '.tmp';
-  writeFileSync(tmp, JSON.stringify(all, null, 2) + '\n');
-  renameSync(tmp, CUSTOM_FILE);
+  writeFileAtomic(CUSTOM_FILE, JSON.stringify(all, null, 2) + '\n');
   applyCustomThemes();
   return key;
 }

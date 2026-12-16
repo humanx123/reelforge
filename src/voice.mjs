@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'nod
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { HOME } from './config.mjs';
+import { HOME, writeFileAtomic } from './config.mjs';
 import { vsSpeak, vsVoices, VS_LABEL } from './vstudio.mjs';
 
 export const VOICE_FILE = join(HOME, 'voice.json');
@@ -242,9 +242,7 @@ export function saveVoiceConfig(input) {
     };
   });
   const cfg = { rotation: input.rotation === 'first' ? 'first' : 'round', providers };
-  const tmp = VOICE_FILE + '.tmp';
-  writeFileSync(tmp, JSON.stringify(cfg, null, 2));
-  renameSync(tmp, VOICE_FILE);
+  writeFileAtomic(VOICE_FILE, JSON.stringify(cfg, null, 2));
   return cfg;
 }
 

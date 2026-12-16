@@ -1242,12 +1242,18 @@ const handlers = {
   // FreeLLMAPI desktop app on this PC: status, one-click install + link, start, and its dashboard.
   'fl:status': () => FL.flStatus(),
   'fl:setup': () => startTask('FreeLLMAPI', async (log, signal) => {
-    try { const t = await FL.setup(log, signal); return t.ok ? 0 : 1; } catch (e) { log(`✖ ${e.message}`); return 1; }
+    try {
+      const t = await FL.setup(log, signal);
+      // Linked but empty: open its panel so the user can add a free provider key right away.
+      if (!t.ok || /0 modelos/.test(t.detail || '')) { log('🔑 Abriendo el panel de FreeLLMAPI: agrega al menos una clave gratis (Groq o Google) en «Keys».'); shell.openExternal(`http://127.0.0.1:${FL.flPort()}`); }
+      return t.ok ? 0 : 1;
+    } catch (e) { log(`✖ ${e.message}`); return 1; }
   }),
   'fl:start': () => startTask('FreeLLMAPI', async (log) => {
     try { const port = await FL.start(log); await FL.link(port); log('✔ FreeLLMAPI encendido y vinculado.'); return 0; } catch (e) { log(`✖ ${e.message}`); return 1; }
   }),
   'fl:dashboard': () => shell.openExternal(`http://127.0.0.1:${FL.flPort()}`),
+  'fl:test': async () => { await FL.ensureLocal().catch(() => {}); return LLM.testLlm().then((r) => r, (e) => ({ ok: false, detail: e.message })); },
   // ReelForge Móvil: relay on the Wi-Fi + one-time pairing code (and a QR with the same data).
   'phone:status': () => PL.relayStatus(),
   'phone:pair': async () => { const st = await PL.pairPhone(); return { ...st, qr: await QR.toDataURL(st.qrText, { margin: 1, width: 260, color: { dark: '#0b0709', light: '#ffffff' } }) }; },
@@ -1505,6 +1511,8 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // ReelForge works with FreeLLMAPI: if it is linked, start its local server now so the first request does not wait.
+  FL.ensureLocal().catch(() => {});
   // Tokens that can post in the user's name are stored encrypted with the Windows account (DPAPI).
   if (safeStorage.isEncryptionAvailable()) PUB.setVault({
     encrypt: (s) => safeStorage.encryptString(s).toString('base64'),

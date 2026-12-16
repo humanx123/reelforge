@@ -15,7 +15,7 @@ Descarga la última versión, comprueba su huella, la descomprime una sola vez e
 | Motor | Qué necesitas |
 |---|---|
 | Claude Code | Tu suscripción de Claude y Claude Code con la sesión iniciada |
-| FreeLLMAPI o tu propio servidor | El botón «Instalar y configurar», o la dirección de cualquier servidor compatible con OpenAI (Ollama, LM Studio…) |
+| FreeLLMAPI o tu propio servidor | El botón «Dejar listo FreeLLMAPI», o la dirección de cualquier servidor compatible con OpenAI (Ollama, LM Studio…) |
 | Claude con clave API | Una clave de platform.claude.com. Se paga por uso, aparte de la suscripción |
 | ChatGPT con clave API | Una clave de platform.openai.com. Se paga por uso; ChatGPT Plus no la incluye |
 
@@ -95,11 +95,12 @@ Ventana nativa (Electron) con todo lo de la TUI:
   - **⚡ Aplicar estilo ahora** redibuja el reel con las mismas escenas, sin gastar IA. **↩ Animación anterior** lo deshace.
 - **🧠 IA generativa**: Claude Code, FreeLLMAPI o tu propio servidor, Claude con clave API, o ChatGPT con clave API.
   - Con clave API: pégala y toca **🔌 Conectar**. La app la comprueba, la guarda en `llm.json` de esta PC y muestra tus modelos. El chat del proyecto sigue usando Claude Code.
-- **FreeLLMAPI**: el botón **⚡ Instalar y configurar FreeLLMAPI** hace todo solo:
+- **FreeLLMAPI**: la tarjeta muestra cuatro pasos (instalado, servidor encendido, conectado con ReelForge, proveedores con modelos) y el botón **⚡ Dejar listo FreeLLMAPI** hace todo solo:
   - Descarga la app de escritorio desde su GitHub oficial y la verifica con su huella SHA-256.
   - La instala para tu usuario y la enciende.
   - Configura ReelForge con su dirección local (`127.0.0.1`) y su clave propia.
-  - Si está apagada cuando hace falta, ReelForge la enciende sola.
+  - Si está apagada al abrir ReelForge o cuando hace falta, ReelForge la enciende sola.
+  - Si todavía no tiene claves de proveedores, abre su panel: **🔑 Agregar claves de proveedores** te lleva ahí y **🔌 Probar conexión** cuenta los modelos disponibles.
   - **⚡ Potencia**:
     - Elige cómo se arma la animación. **Escenas** es lo recomendado: la IA planea, ReelForge dibuja. **Libre** deja que la IA escriba todo el HTML.
     - Fija la potencia: rápida, alta o máxima, según cuántas revisiones de dirección se hacen.

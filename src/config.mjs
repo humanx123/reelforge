@@ -1,11 +1,21 @@
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 
 export const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const HOME = process.env.REELFORGE_HOME || join(homedir(), 'ReelForge');
 export const PROJECTS_DIR = join(HOME, 'projects');
+// On a fresh PC the data folder does not exist yet: every settings file lives there, so create it up front.
+try { mkdirSync(PROJECTS_DIR, { recursive: true }); } catch {}
+
+// Saves a settings file in one step (temp file + rename), creating its folder if it is missing.
+export function writeFileAtomic(file, text) {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
+}
 export const REPOS_DIR = process.env.REELFORGE_REPOS || join(homedir(), '.reelforge', 'repos');
 export const CLAUDE_SKILLS_DIR = process.env.REELFORGE_SKILLS_DIR || join(homedir(), '.claude', 'skills');
 export const HF_BIN = join(APP_ROOT, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs');

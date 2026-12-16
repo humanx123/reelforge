@@ -3,7 +3,7 @@
 // Config lives in <HOME>/llm.json. The key is only sent to the base URL the user set.
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOME } from './config.mjs';
+import { HOME, writeFileAtomic } from './config.mjs';
 import { askClaudeJson, parseJsonObject } from './ai.mjs';
 import { DIRECT, isDirect, askDirect, directModels, keyProblem } from './direct.mjs';
 
@@ -76,9 +76,7 @@ export function saveLlmConfig(input) {
     if (bad) throw new Error(bad);
   }
   if (!/^https?:\/\//.test(cfg.baseUrl)) throw new Error('La URL debe empezar con http:// o https:// (por ejemplo http://IP:3001/v1).');
-  const tmp = LLM_FILE + '.tmp';
-  writeFileSync(tmp, JSON.stringify(cfg, null, 2));
-  renameSync(tmp, LLM_FILE);
+  writeFileAtomic(LLM_FILE, JSON.stringify(cfg, null, 2));
   return cfg;
 }
 

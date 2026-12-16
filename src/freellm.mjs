@@ -52,7 +52,16 @@ export async function flStatus() {
   const port = flPort();
   const [exe, running] = await Promise.all([findExe(), isUp(port)]);
   const cfg = loadLlmConfig();
-  return { installed: !!exe, running, port, baseUrl: flBaseUrl(port), linked: cfg.provider === 'openai' && cfg.baseUrl === flBaseUrl(port) && !!cfg.apiKey };
+  const linked = cfg.provider === 'openai' && cfg.baseUrl === flBaseUrl(port) && !!cfg.apiKey;
+  // How many models the linked server offers right now (0 = no provider keys added yet).
+  let models = null;
+  if (running && linked) {
+    try {
+      const r = await fetch(`${cfg.baseUrl}/models`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(4000) });
+      if (r.ok) { const j = await r.json(); models = Array.isArray(j?.data) ? j.data.length : null; }
+    } catch {}
+  }
+  return { installed: !!exe, running, port, baseUrl: flBaseUrl(port), linked, models };
 }
 
 // Latest Windows installer published on the project's GitHub releases, with its size and sha256.
