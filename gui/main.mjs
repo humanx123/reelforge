@@ -26,7 +26,8 @@ const FL = await import('../src/freellm.mjs');
 const { DIRECT } = await import('../src/direct.mjs');
 const PL = await import('../src/phonelink.mjs');
 const VE = await import('../src/voiceenhance.mjs');
-const { vsVoices } = await import('../src/vstudio.mjs');
+const { vsVoices, vsSpeak, vsDeleteProfile, VS_URL, CLONE_MIN_S, CLONE_MAX_S } = await import('../src/vstudio.mjs');
+const VCL = await import('../src/voiceclone.mjs');
 const VT = await import('../src/voicetakes.mjs');
 const QR = (await import('qrcode')).default;
 const S = await import('../src/skills.mjs');
@@ -1040,7 +1041,7 @@ const handlers = {
         state: on ? `activa · potencia ${ai.power}` : 'se activa con FreeLLMAPI, Claude API o ChatGPT + motor Escenas (🧠 IA)', on },
       { id: 'own:voz-estudio', name: 'voz-estudio', labelEs: 'Estudio de voz con IA', category: 'voz', state: 'activa en 🎙 Voz', on: true },
       { id: 'own:voz-clonada', name: 'voz-clonada', labelEs: 'Voz clonada con VoiceStudio', category: 'voz',
-        state: vs.length ? `activa · ${vs.length} voz${vs.length === 1 ? '' : 'es'} en VoiceStudio` : 'abre VoiceStudio en esta PC y crea un perfil de voz', on: vs.length > 0 },
+        state: vs.length ? `activa · ${vs.length} voz${vs.length === 1 ? '' : 'es'} en VoiceStudio` : 'abre VoiceStudio y clona tu voz en 🎙 Voz › 🧬 Clonar mi voz', on: vs.length > 0 },
       { id: 'own:publicar-redes', name: 'publicar-redes', labelEs: 'Textos para publicar en redes', category: 'publicar', state: 'activa', on: true },
     ];
   },
@@ -1275,6 +1276,18 @@ const handlers = {
       return 0;
     } catch (e) { log(`✖ ${e.message}`); return 1; }
   }),
+  // 🧬 Clonar voz en VoiceStudio (src/voiceclone.mjs). El audio sólo va a VoiceStudio en esta PC.
+  'vclone:status': async () => {
+    const voices = await vsVoices();
+    let online = voices.length > 0;
+    if (!online) { try { online = (await fetch(`${VS_URL}/v1/audio/voices`, { signal: AbortSignal.timeout(2500) })).ok; } catch {} }
+    return { online, url: VS_URL, voices, script: VCL.CLONE_SCRIPT, min: CLONE_MIN_S, max: CLONE_MAX_S };
+  },
+  'vclone:create': (bytes, opts = {}) => VCL.cloneVoice({ ...opts, bytes }),
+  'vclone:fromTake': async (dir, name, opts = {}) => VCL.cloneVoice({ ...opts, bytes: readFileSync(VT.takeFile(dir, name)), mime: name.replace(/^.*\./, 'audio/') }),
+  'vclone:test': async (voice, text) => new Uint8Array(await vsSpeak({ voice, text: String(text || '').slice(0, 300) || 'Hola, así suena mi voz clonada en ReelForge.' })),
+  'vclone:delete': (id) => vsDeleteProfile(id),
+  'vclone:site': () => shell.openExternal('https://github.com/hyqskevin/VoiceStudio'),
   // 🎙 Voz: teleprompter, tomas grabadas y su mejora (src/voicetakes.mjs).
   'vrec:info': (dir) => VT.takesInfo(dir),
   'vrec:save': (dir, bytes, opts) => VT.saveTake(dir, bytes, opts),

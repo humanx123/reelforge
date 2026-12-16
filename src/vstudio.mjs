@@ -10,6 +10,7 @@ const SPEAK_MS = 180000;
 export function normalizeVoices(j) {
   const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.voices) ? j.voices : [];
   return list
+    .filter((v) => v?.type !== 'openai_alias') // alloy, echo…: alias del motor, no voces del usuario
     .map((v) => {
       const id = String(v?.id ?? v?.voice_id ?? v?.name ?? '').trim();
       const name = String(v?.name ?? v?.label ?? id).trim();
@@ -47,4 +48,44 @@ export async function vsSpeak({ voice, model = 'tts-1', text }, base = VS_URL) {
   const buf = Buffer.from(await r.arrayBuffer());
   if (!buf.length) throw new Error('VoiceStudio devolvió audio vacío.');
   return buf;
+}
+
+// ── Clonar una voz ──
+// VoiceStudio crea un perfil «clone» con POST /profiles (multipart): nombre, audio de referencia y el texto
+// que se lee en él. El perfil aparece luego en /v1/audio/voices y sirve como cualquier otra voz.
+export const CLONE_MIN_S = 5;
+export const CLONE_MAX_S = 30;
+
+export async function vsCreateProfile({ name, audio, filename = 'muestra.wav', refText = '', language = 'Auto' }, base = VS_URL) {
+  const nm = String(name || '').trim().slice(0, 60);
+  if (!nm) throw new Error('Ponle un nombre a la voz.');
+  if (!audio?.length) throw new Error('Falta la grabación de muestra.');
+  const fd = new FormData();
+  fd.append('name', nm);
+  fd.append('kind', 'clone');
+  fd.append('language', language || 'Auto');
+  fd.append('ref_text', String(refText || '').trim());
+  fd.append('ref_audio', new Blob([audio], { type: 'audio/wav' }), filename);
+  let r;
+  try {
+    r = await fetch(`${base}/profiles`, { method: 'POST', body: fd, signal: AbortSignal.timeout(120000) });
+  } catch {
+    throw new Error('VoiceStudio no responde. Ábrelo en esta PC y vuelve a intentar.');
+  }
+  if (!r.ok) throw new Error(`VoiceStudio ${r.status}: ${(await r.text()).slice(0, 160)}`);
+  const j = await r.json().catch(() => ({}));
+  if (!j.id) throw new Error('VoiceStudio no devolvió el perfil creado.');
+  return { id: String(j.id), name: j.name || nm };
+}
+
+export async function vsDeleteProfile(id, base = VS_URL) {
+  if (!id) throw new Error('Falta el perfil.');
+  let r;
+  try {
+    r = await fetch(`${base}/profiles/${encodeURIComponent(id)}`, { method: 'DELETE', signal: AbortSignal.timeout(15000) });
+  } catch {
+    throw new Error('VoiceStudio no responde. Ábrelo en esta PC.');
+  }
+  if (!r.ok && r.status !== 404) throw new Error(`VoiceStudio ${r.status}: ${(await r.text()).slice(0, 160)}`);
+  return true;
 }

@@ -13,11 +13,14 @@ Skill propia de ReelForge. Se usa en 🎙 Voz, eligiendo una voz «· VoiceStudi
 - El celular (ReelForge Móvil) puede leer con la misma voz: en el paso de voz, tarjeta «🎙 Voz de mi PC (VoiceStudio)». La PC hace el trabajo y el teléfono recibe el MP3.
 
 ## Cómo preparar tu voz
-1. Instala VoiceStudio desde github.com/hyqskevin/VoiceStudio y ábrelo. Funciona mejor con tarjeta gráfica.
-2. Crea un perfil de voz dentro de VoiceStudio con una muestra limpia de tu voz (habla natural, sin música ni eco; entre 10 y 30 segundos suele bastar).
-3. Deja VoiceStudio abierto. Escucha en `http://localhost:3900`; ReelForge lo detecta solo.
-4. En ReelForge, 🎙 Voz › elige «Tu perfil · VoiceStudio» y prueba con ▶.
-5. Para el celular: conéctalo en «📱 Conectar celular» y en la app toca «Leer con mi voz de la PC».
+1. Instala VoiceStudio desde github.com/hyqskevin/VoiceStudio y ábrelo. Funciona mejor con tarjeta gráfica. En ReelForge, 🎙 Voz › «🧬 Clonar mi voz» tiene el botón «⬇ Descargar VoiceStudio».
+2. Deja VoiceStudio abierto. Escucha en `http://localhost:3900`; ReelForge lo detecta solo (botón «⟳ Revisar»).
+3. En 🎙 Voz › «🧬 Clonar mi voz»:
+   - Lee en voz alta el texto de muestra y pulsa «● Grabar muestra» / «■ Detener» (5 a 30 s, sin música ni eco), o usa una toma ya grabada del proyecto, o sube un audio.
+   - Escucha la muestra, ponle nombre, marca que la voz es tuya (o tienes permiso) y pulsa «🧬 Crear voz clonada».
+   - ReelForge la convierte a WAV mono limpio y crea el perfil en VoiceStudio. Ahí mismo la pruebas con «▶ Probar» o la borras con 🗑.
+4. Úsala en Contenido › Voz: elige «VoiceStudio · nombre».
+5. Para el celular: conéctalo en «📱 Conectar celular» y en la app elige «🎙 Voz de mi PC (VoiceStudio)».
 
 ## Reglas
 - Clona sólo tu voz o la de alguien que te dio permiso por escrito. No imites a personas reales sin su autorización.

@@ -20,6 +20,7 @@ async function loadVrec() {
   $('#vr-rec').disabled = $('#vr-rehearse').disabled = !phrases.length;
   renderTakes();
   loadEngine();
+  loadClone();
 }
 
 function vrFocus(i) {
@@ -226,4 +227,145 @@ function renderEngine() {
       h('div', { class: 'tiny' }, 'Para quitar eco, instalar el motor opcional descarga:'), h('ul', { class: 'tiny' }, ...st.plan.map((x) => h('li', {}, x))),
       h('button', { class: 'primary small', onclick: install }, '⬇ Instalar motor de mejora')) : null,
     h('button', { class: 'ghost small', onclick: () => loadEngine(true) }, '⟳ Revisar')].filter(Boolean));
+}
+
+// ── 🧬 Clonar mi voz en VoiceStudio ──
+// Grabas el texto de muestra (o eliges una toma o un archivo) y ReelForge crea el perfil en VoiceStudio de esta PC.
+// Luego la voz aparece en Contenido › Voz como «VoiceStudio · nombre» y en el celular como «Voz de mi PC».
+const CL = { st: null, rec: null, stream: null, chunks: [], t0: 0, tick: null, sample: null, busy: false, url: '' };
+
+async function loadClone() {
+  try { CL.st = await call('vclone:status'); } catch { CL.st = null; }
+  renderClone();
+}
+
+function clSetSample(blob, label, from) {
+  if (CL.url) URL.revokeObjectURL(CL.url);
+  CL.url = blob ? URL.createObjectURL(blob) : '';
+  CL.sample = blob ? { blob, label, from } : null;
+  renderClone();
+}
+
+async function clRecord() {
+  if (CL.rec) {
+    clearInterval(CL.tick);
+    const rec = CL.rec; CL.rec = null;
+    const done = new Promise((r) => (rec.onstop = r));
+    await new Promise((r) => setTimeout(r, 300));
+    rec.stop(); await done;
+    CL.stream.getTracks().forEach((t) => t.stop());
+    const secs = (performance.now() - CL.t0) / 1000;
+    clSetSample(new Blob(CL.chunks, { type: rec.mimeType || 'audio/webm' }), `Grabación de ${secs.toFixed(1)} s`, 'rec');
+    if (secs < CL.st.min) toast(`Grabaste ${secs.toFixed(1)} s: VoiceStudio necesita al menos ${CL.st.min} s. Lee todo el texto.`);
+    return;
+  }
+  try { CL.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 } }); }
+  catch { return fail(new Error('No pude abrir el micrófono. Revisa el permiso de micrófono de Windows para aplicaciones de escritorio.')); }
+  const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  CL.chunks = [];
+  CL.rec = new MediaRecorder(CL.stream, mime ? { mimeType: mime, audioBitsPerSecond: 160000 } : {});
+  CL.rec.ondataavailable = (e) => e.data.size && CL.chunks.push(e.data);
+  CL.rec.start(500);
+  CL.t0 = performance.now();
+  renderClone();
+  CL.tick = setInterval(() => {
+    const s = (performance.now() - CL.t0) / 1000;
+    const el = $('#vc-time'); if (el) el.textContent = `● ${s.toFixed(1)} s`;
+    if (s >= CL.st.max) clRecord(); // VoiceStudio sólo usa los primeros ${CL.st.max} s
+  }, 100);
+}
+
+async function clCreate() {
+  const name = $('#vc-name').value.trim();
+  if (!name) return toast('Ponle un nombre a tu voz.');
+  if (!$('#vc-consent').checked) return toast('Marca la casilla: la voz es tuya o tienes permiso de su dueño.');
+  if (!CL.sample) return toast('Primero graba la muestra, elige una toma o sube un archivo.');
+  CL.busy = true; renderClone();
+  try {
+    const opts = { name, consent: true, language: $('#vc-lang').value, refText: CL.sample.from === 'rec' ? CL.st.script : '' };
+    const r = CL.sample.from === 'take'
+      ? await call('vclone:fromTake', state.current.dir, CL.sample.take, opts)
+      : await call('vclone:create', new Uint8Array(await CL.sample.blob.arrayBuffer()), { ...opts, mime: CL.sample.blob.type });
+    state.voiceList = null; VR.elVoices = null;
+    logLine(`🧬 Voz clonada «${r.name}» creada en VoiceStudio con ${r.seconds} s de muestra.`, 'ok');
+    toast(`✔ Voz «${r.name}» lista. Elígela en Contenido › Voz como «VoiceStudio · ${r.name}».`);
+    clSetSample(null);
+    $('#vc-name').value = '';
+    await loadClone();
+    const [pv, ...vv] = ($('#vo-voice')?.value || '').split('|'); fillVoices(pv ? { provider: pv, voice: vv.join('|') } : null).catch(() => {});
+  } catch (e) { fail(e); }
+  CL.busy = false; renderClone();
+}
+
+async function clTest(v, btn) {
+  btn.disabled = true; btn.textContent = '… generando';
+  try {
+    const bytes = await call('vclone:test', v.id, 'Hola, así suena mi voz clonada en ReelForge. ¡Más ciencia viral!');
+    const a = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' })));
+    a.play();
+  } catch (e) { fail(e); }
+  btn.disabled = false; btn.textContent = '▶ Probar';
+}
+
+async function clDelete(v) {
+  if (!confirm(`¿Borrar la voz «${v.name}» de VoiceStudio? No se puede deshacer.`)) return;
+  try { await call('vclone:delete', v.id); state.voiceList = null; toast(`Voz «${v.name}» borrada.`); loadClone(); } catch (e) { fail(e); }
+}
+
+function renderClone() {
+  const box = $('#vr-clone');
+  const st = CL.st;
+  const head = h('div', { class: 'row between' }, h('h4', {}, '🧬 Clonar mi voz (VoiceStudio)'),
+    h('button', { class: 'ghost small', onclick: loadClone }, '⟳ Revisar'));
+  if (!st) return box.replaceChildren(head, h('span', { class: 'muted tiny' }, 'No pude revisar VoiceStudio.'));
+  if (!st.online) {
+    return box.replaceChildren(head,
+      h('div', { class: 'tiny vr-warn' }, `⚠ VoiceStudio no está abierto en esta PC (lo busco en ${st.url}).`),
+      h('ol', { class: 'tiny' },
+        h('li', {}, 'Instala VoiceStudio (gratis, código abierto) y ábrelo. La primera vez descarga su modelo de voz.'),
+        h('li', {}, 'Déjalo abierto y pulsa «⟳ Revisar».'),
+        h('li', {}, 'Aquí mismo grabas tu muestra y ReelForge crea la voz clonada.')),
+      h('div', { class: 'row wrap' }, h('button', { class: 'primary small', onclick: () => call('vclone:site') }, '⬇ Descargar VoiceStudio')),
+      h('div', { class: 'tiny muted' }, 'ReelForge no incluye VoiceStudio: le habla por su API local y tu audio nunca sale de esta PC.'));
+  }
+  const takes = (VR.info?.takes || []).filter((t) => t.kind !== 'mejorada');
+  const takeSel = h('select', { id: 'vc-take' }, h('option', { value: '' }, 'Usar una toma de este proyecto…'),
+    ...takes.map((t) => h('option', { value: t.name }, `🎙 ${t.name} · ${Number(t.seconds || 0).toFixed(1)} s`)));
+  takeSel.onchange = () => {
+    const t = takes.find((x) => x.name === takeSel.value);
+    if (!t) return;
+    if (CL.url) URL.revokeObjectURL(CL.url);
+    CL.url = vrUrl(`renders/${t.name}`);
+    CL.sample = { label: `Toma ${t.name} (se usan los primeros ${st.max} s)`, from: 'take', take: t.name, blob: null };
+    renderClone();
+  };
+  const file = h('input', { type: 'file', accept: 'audio/*', class: 'hidden', id: 'vc-file' });
+  file.onchange = () => { const f = file.files[0]; if (f) clSetSample(f, `Archivo ${f.name}`, 'file'); };
+  const recOn = !!CL.rec;
+  const name = $('#vc-name')?.value || '';
+  const consent = $('#vc-consent')?.checked || false;
+  const lang = $('#vc-lang')?.value || 'Auto';
+  box.replaceChildren(...[head,
+    h('div', { class: 'tiny' }, `✔ VoiceStudio abierto · ${st.voices.length} voz${st.voices.length === 1 ? '' : 'es'}`),
+    st.voices.length ? h('ul', { class: 'vc-voices' }, ...st.voices.map((v) => {
+      const b = h('button', { class: 'ghost small' }, '▶ Probar');
+      b.onclick = () => clTest(v, b);
+      return h('li', {}, h('b', {}, `🗣 ${v.name}`), b, h('button', { class: 'ghost small', title: 'Borrar de VoiceStudio', onclick: () => clDelete(v) }, '🗑'));
+    })) : h('div', { class: 'tiny muted' }, 'Todavía no tienes voces clonadas. Crea la primera abajo.'),
+    h('b', {}, 'Nueva voz'),
+    h('div', { class: 'tiny muted' }, `1. Lee en voz alta este texto, tranquilo y con tu tono normal (${st.min} a ${st.max} s, en un lugar sin eco ni ruido):`),
+    h('div', { class: 'vc-read' }, st.script),
+    h('div', { class: 'row wrap' },
+      h('button', { class: `primary small vc-rec${recOn ? ' on' : ''}`, onclick: clRecord, disabled: CL.busy }, recOn ? '■ Detener' : '● Grabar muestra'),
+      h('span', { id: 'vc-time', class: 'tiny' }, recOn ? '● 0.0 s' : ''),
+      h('span', { class: 'tiny muted' }, 'o'), takeSel,
+      h('button', { class: 'ghost small', onclick: () => file.click(), disabled: recOn }, '📁 Subir audio'), file),
+    CL.sample ? h('div', {}, h('div', { class: 'tiny' }, `Muestra: ${CL.sample.label}`), h('audio', { controls: true, src: CL.url })) : null,
+    h('div', { class: 'tiny muted' }, '2. Ponle nombre y créala:'),
+    h('div', { class: 'row wrap' },
+      h('input', { type: 'text', id: 'vc-name', placeholder: 'Nombre de la voz (ej. Mi voz)', value: name, maxlength: 60 }),
+      h('select', { id: 'vc-lang' }, ...[['Auto', 'Idioma automático'], ['Spanish', 'Español'], ['English', 'Inglés']].map(([v, l]) => h('option', { value: v, selected: v === lang }, l)))),
+    h('label', { class: 'inline tiny' }, h('input', { type: 'checkbox', id: 'vc-consent', checked: consent }), ' Es mi voz, o su dueño me dio permiso de clonarla.'),
+    h('div', { class: 'row wrap' }, h('button', { class: 'primary', onclick: clCreate, disabled: CL.busy || recOn || !CL.sample }, CL.busy ? '… creando la voz' : '🧬 Crear voz clonada')),
+    h('div', { class: 'tiny muted' }, 'La muestra va sólo a VoiceStudio en esta PC. Luego usa la voz en Contenido › Voz o desde el celular («Voz de mi PC»). VoiceStudio es AGPL-3.0 y su modelo por defecto es de uso no comercial: revisa su licencia antes de vender reels con esa voz.')].filter(Boolean));
 }
