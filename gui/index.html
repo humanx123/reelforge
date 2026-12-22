@@ -495,6 +495,15 @@
     <section id="view-long" class="view hidden">
       <div class="row between"><h1>🎬 Video largo para YouTube</h1><div class="row"><select id="lg-pick"></select><button class="ghost" id="lg-open">📂 Carpeta</button></div></div>
       <p class="muted">Videos de 10 a 20 minutos en 16:9, por capítulos. Una cámara recorre un tablero y en cada frase hay una sola cosa en pantalla; el foco cambia cada pocos segundos, con subtítulos palabra por palabra, música original, volumen a -14 LUFS, capítulos y fuentes comprobadas en Crossref en la descripción, y una revisión de calidad al final.</p>
+      <div class="card" id="lg-chat-card"><div class="row between"><h3>💬 Construir con la IA, capa por capa</h3><div class="row"><span id="lg-chat-who" class="badge"></span><button class="ghost" id="lg-chat-new">＋ Video nuevo</button></div></div>
+        <p class="tiny muted">Cuéntale tu idea. La IA arma el video en capas y te pregunta antes de pasar a la siguiente: idea, índice, fuentes (comprobadas en Crossref), capítulos, estilo y video. Puedes pedir cambios en cualquier momento, por ejemplo «reescribe el capítulo 3 más corto» o «cambia al estilo neón».</p>
+        <div id="lg-layers" class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"></div>
+        <div id="lg-chat-msgs" class="chat-msgs" style="max-height:420px;min-height:120px"></div>
+        <div class="row" style="gap:8px;align-items:flex-end;margin-top:8px">
+          <textarea id="lg-chat-in" rows="2" style="flex:1" placeholder="Ej.: Quiero un video de 15 minutos sobre los virus gigantes para público general"></textarea>
+          <button class="primary" id="lg-chat-send">Enviar</button>
+        </div>
+      </div>
       <div class="card"><h3>1 · Tema</h3>
         <label>¿De qué trata el video?<textarea id="lg-topic" rows="2" placeholder="Ej.: Los virus gigantes: cómo Mimivirus cambió la definición de virus"></textarea></label>
         <div class="grid2">

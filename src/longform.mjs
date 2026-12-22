@@ -43,6 +43,7 @@ export const TEMPLATES = {
   warn: '{t:"warn", text:"Lo que todavía no se sabe"}',
   tip: '{t:"tip", n:"1", text:"Consejo práctico"}',
   ref: '{t:"ref", ref:"id-de-la-fuente"}',
+  img: '{t:"img", q:"búsqueda en inglés para Wikimedia Commons (ej. Mimivirus electron micrograph)", cap:"pie de figura de 2 a 7 palabras"}',
   sub: '{t:"sub"}',
 };
 
@@ -77,6 +78,7 @@ const RULES = `Reglas de un video largo que retiene (de canales de divulgación 
 - Beats cortos: "say" de 8 a 22 palabras (3 a 8 segundos). El foco cambia en cada beat; no repitas la misma plantilla dos veces seguidas.
 - Español de México, frases cortas, voz activa, sin muletillas ni adjetivos de anuncio. Números escritos con letra en "say".
 - Textos en pantalla de 1 a 7 palabras. Nada inventado que parezca real: "quote" sólo con palabras escritas de verdad; si dudas, usa "text".
+- Usa {t:"img"} para lo que se puede ver de verdad (fotos, micrografías, figuras de artículos, mapas): una cada 4 a 6 beats. La app busca una imagen con licencia libre en Wikimedia Commons y pone su crédito; no inventes enlaces.
 - Toda cifra y afirmación sale de las fuentes dadas. Dilo con honestidad cuando algo no está probado o es en animales.`;
 
 export const outlinePrompt = ({ topic, minutes, notes = '', refs = [], channel = '' }) => `Eres guionista de un canal de YouTube de divulgación en español${channel ? ` (${channel})` : ''}.
@@ -114,12 +116,18 @@ export function normalizeGuion(g = {}) {
     id: slug(g.id || g.title), title: String(g.title || 'Video largo').slice(0, 100), thumb: String(g.thumb || '').slice(0, 40), hook: String(g.hook || ''),
     topic: String(g.topic || ''), minutes: Number(g.minutes) || 12, look, voice: g.voice === 'config' ? 'config' : 'edge',
     tags: (Array.isArray(g.tags) ? g.tags : []).map(String).slice(0, 15), channel: String(g.channel || ''), refs, chapters,
+    ...(g.plan?.length ? { plan: g.plan.slice(0, 14).map((c) => ({ name: String(c.name || '').slice(0, 40), goal: String(c.goal || ''), minutes: Number(c.minutes) || 1 })) } : {}),
   };
 }
 function fixVisual(v, refs) {
   if (!v || typeof v !== 'object' || !TEMPLATES[v.t]) return { t: 'text', text: String(v?.text || v?.label || '').slice(0, 60) || '…' };
   if (v.t === 'ref' && !refs[slug(v.ref)]) return { t: 'text', text: 'Fuente pendiente' };
   if (v.t === 'ref') return { t: 'ref', ref: slug(v.ref) };
+  if (v.t === 'img') {
+    const o = { t: 'img', q: String(v.q || v.cap || '').slice(0, 120), cap: String(v.cap || '').slice(0, 60) };
+    if (/^[a-f0-9]{16}\.(jpg|png)$/.test(v.file || '')) Object.assign(o, { file: v.file, credit: String(v.credit || '').slice(0, 120), license: String(v.license || '').slice(0, 40), link: /^https:\/\/commons\.wikimedia\.org\//.test(v.link) ? v.link : '' });
+    return o;
+  }
   const arr = (x) => (Array.isArray(x) ? x : []).slice(0, 6);
   if (v.t === 'list' || v.t === 'steps') return { ...v, items: arr(v.items).map((x) => String(x).slice(0, 40)) };
   if (v.t === 'timeline') return { ...v, items: arr(v.items).map((x) => ({ y: String(x.y ?? ''), l: String(x.l ?? '').slice(0, 40) })) };
@@ -224,6 +232,72 @@ export async function writeGuion({ topic, minutes = 12, notes = '', dois = '', l
   return saveGuion({ ...outline, topic, minutes, look, channel, chapters, refs: outline.refs });
 }
 
+// ── chat por capas: la IA arma el video una capa a la vez y el autor aprueba o corrige cada una ──
+export const LAYERS = [['idea', 'Idea'], ['indice', 'Índice'], ['fuentes', 'Fuentes'], ['capitulos', 'Capítulos'], ['estilo', 'Estilo'], ['video', 'Video']];
+const LAYER_IDS = LAYERS.map((l) => l[0]);
+export const chatPath = (id) => join(projectDir(id), 'chat.json');
+export const loadLongChat = (id) => (id && existsSync(chatPath(id)) ? JSON.parse(readFileSync(chatPath(id), 'utf8')) : { layer: 'idea', messages: [] });
+export function saveLongChat(id, c) { mkdirSync(projectDir(id), { recursive: true }); writeFileAtomic(chatPath(id), JSON.stringify(c, null, 2)); }
+
+export const longChatPrompt = ({ g, layer, messages, message, minutes }) => `Eres el productor de un video largo de YouTube (divulgación científica en español de México) dentro de ReelForge.
+Construyes el video con el autor en capas, una a la vez, y en cada capa le muestras lo que hiciste y le preguntas si sigue o cambia algo:
+1. idea: entiende el tema, el público y el ángulo; propón 2 o 3 ganchos y la duración (10 a 30 min).
+2. indice: arma el título, el gancho y los capítulos (6 a 12: "Intro" primero, "Cierre" al final).
+3. fuentes: propone de 3 a 8 artículos revisados por pares con DOI exacto (o usa los DOI que dé el autor). Se comprueban en Crossref; los que no existen se descartan.
+4. capitulos: escribe los capítulos (uno, varios o todos, según pida el autor) y reescribe los que quiera cambiar.
+5. estilo: elige el estilo visual: ${Object.entries(LOOKS).map(([k, v]) => `${k} (${v.label})`).join(', ')}.
+6. video: dile que ya puede grabar su voz por frase (opcional) y pulsar «🎬 Generar video».
+No te saltes capas salvo que el autor lo pida. Habla corto y directo; no repitas el contenido de la capa en tu respuesta, el autor ya lo ve en pantalla.
+
+Capa actual: ${layer}
+Estado del video:
+${g ? JSON.stringify({ title: g.title, hook: g.hook, minutes: g.minutes, look: g.look, plan: (g.plan || []).map((c, i) => `${i}. ${c.name} (${c.minutes} min)${g.chapters.some((x) => slug(x.name) === slug(c.name)) ? ' ✔ escrito' : ''}`), refs: Object.values(g.refs).map((r) => `${r.id}: ${r.title} (${r.date}) doi ${r.doi}`) }, null, 1) : '(aún no hay video; duración sugerida ' + minutes + ' min)'}
+
+Conversación:
+${messages.slice(-14).map((m) => `${m.role === 'user' ? 'Autor' : 'Tú'}: ${m.text}`).join('\n')}
+Autor: ${message}
+
+Responde SOLO JSON: {"reply":"lo que le dices al autor","do":[acciones]}. Acciones posibles (pon sólo las que el autor aprobó o pidió, o ninguna si sigues conversando):
+{"op":"outline","topic":"tema","minutes":12,"title":"máx 70 caracteres","thumb":"2 a 4 palabras","hook":"pregunta o paradoja","tags":["..."],"chapters":[{"name":"Nombre corto","goal":"qué se cuenta","minutes":1.5}]}
+{"op":"refs","refs":[{"id":"corto","doi":"10.xxxx/...","title":"","authors":"Primer autor, et al.","date":"año","journal":""}]}
+{"op":"write","chapters":[índices del plan] o "all","notes":"indicaciones del autor para esos capítulos (opcional)"}
+{"op":"look","look":"clave del estilo"}
+{"op":"layer","layer":"${LAYER_IDS.join('|')}"} (para avanzar o volver de capa sin cambiar nada)`;
+
+// Aplica las acciones de la IA sobre el guion. askJson escribe los capítulos; fetchFn comprueba DOI en Crossref.
+export async function applyLongChat(g, ops, { askJson, signal, log = () => {}, fetchFn, channel = '' } = {}) {
+  let layer = null;
+  for (const o of (Array.isArray(ops) ? ops : []).filter((x) => x && typeof x === 'object')) {
+    if (o.op === 'outline' && Array.isArray(o.chapters) && o.chapters.length) {
+      const minutes = Math.min(30, Math.max(MIN_MINUTES, Number(o.minutes) || g?.minutes || 12));
+      const keep = g ? g.chapters.filter((c) => o.chapters.some((p) => slug(p.name) === slug(c.name))) : [];
+      g = saveGuion({ ...(g || { look: 'pizarra', channel }), id: g?.id || o.title, title: o.title || g?.title, thumb: o.thumb ?? g?.thumb, hook: o.hook ?? g?.hook, tags: o.tags || g?.tags, topic: o.topic || g?.topic, minutes, plan: o.chapters, chapters: keep });
+      log(`✔ Índice: ${g.plan.length} capítulos, ${minutes} min`); layer = 'fuentes';
+    } else if (o.op === 'refs' && g && Array.isArray(o.refs)) {
+      const cand = Object.fromEntries(o.refs.filter((r) => r?.doi).map((r) => [slug(r.id || r.doi), { ...r, id: slug(r.id || r.doi) }]));
+      const ok = Object.values(await verifyRefs(cand, { fetchFn, signal, log })).filter((r) => r.verified);
+      g = saveGuion({ ...g, refs: { ...g.refs, ...Object.fromEntries(ok.map((r) => [r.id, r])) } });
+      log(`✔ Fuentes comprobadas: ${ok.length} de ${Object.keys(cand).length}`); if (ok.length) layer = 'capitulos';
+    } else if (o.op === 'write' && g?.plan?.length) {
+      const plan = g.plan, idx = o.chapters === 'all' ? plan.map((_, i) => i) : (Array.isArray(o.chapters) ? o.chapters : [o.chapters]).map(Number).filter((i) => plan[i]);
+      const totalMin = plan.reduce((a, c) => a + c.minutes, 0) || 1, outline = { ...g, chapters: plan, refs: Object.values(g.refs) };
+      const written = Object.fromEntries(g.chapters.map((c) => [slug(c.name), c]));
+      for (const i of idx) {
+        const ch = plan[i], wordsTarget = Math.max(60, Math.round((ch.minutes / totalMin) * g.minutes * WPM * 1.05));
+        log(`Capítulo ${i + 1}/${plan.length}: ${ch.name} (~${wordsTarget} palabras)…`);
+        const prev = plan[i - 1] && written[slug(plan[i - 1].name)];
+        const r = await askJson(chapterPrompt({ outline, chapter: ch, index: i, wordsTarget, prevLast: prev?.beats.at(-1)?.say }) + (o.notes ? `\nIndicaciones del autor para este capítulo: ${o.notes}` : ''), { signal, log });
+        written[slug(ch.name)] = { name: ch.name, beats: r.beats || [] };
+        g = saveGuion({ ...g, chapters: plan.map((c) => written[slug(c.name)]).filter(Boolean) });
+      }
+      if (plan.every((c) => written[slug(c.name)])) layer = 'estilo';
+    } else if (o.op === 'look' && g && LOOKS[o.look]) {
+      g = saveGuion({ ...g, look: o.look }); log(`✔ Estilo: ${LOOKS[o.look].label}`); layer = 'video';
+    } else if (o.op === 'layer' && LAYER_IDS.includes(o.layer)) layer = o.layer;
+  }
+  return { g, layer };
+}
+
 // ── textos para YouTube ──
 export function chapterStarts(totals) { let t = 0; return totals.map((d) => { const s = t; t += d; return s; }); }
 export function description(g, starts) {
@@ -234,8 +308,61 @@ export function description(g, starts) {
     'Capítulos:',
     ...g.chapters.map((c, i) => `${fmtTime(starts[i] || 0)} ${c.name}`),
     ...(refs.length ? ['', 'Fuentes:', ...refs.map((r) => `• ${r.authors} (${r.date}). ${r.title}. ${r.journal}. https://doi.org/${r.doi}`)] : []),
+    ...(imgs(g).length ? ['', 'Imágenes (Wikimedia Commons):', ...imgs(g).map((v) => `• ${v.cap}: ${v.credit}, ${v.license}. ${v.link}`)] : []),
   ].join('\n');
 }
+const imgs = (g) => [...new Map(g.chapters.flatMap((c) => c.beats.map((b) => b.v)).filter((v) => v.t === 'img' && v.file).map((v) => [v.file, v])).values()];
+
+// Busca en Wikimedia Commons una imagen con licencia libre y devuelve su archivo y su crédito.
+const FREE = /^(cc0|public domain|pd\b|cc[ -]by(-sa)?([ -]\d(\.\d)?)?$|cc[ -]by(-sa)? \d)/i;
+const plain = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+export async function commonsImage(q, opts = {}) {
+  // Commons busca todas las palabras: si no hay nada, se quita la última y se reintenta.
+  const w = String(q || '').split(/\s+/).filter(Boolean);
+  // Las dos primeras palabras (el sujeto) deben estar en el nombre o la descripción del archivo: "Sputnik virophage" no es el satélite.
+  const must = w.slice(0, 2);
+  for (let n = w.length; n >= Math.min(must.length, w.length); n--) { const hit = await commonsOnce(w.slice(0, n).join(' '), { ...opts, must }); if (hit) return hit; }
+  return null;
+}
+async function commonsOnce(q, { fetchFn = fetch, signal, must = [] } = {}) {
+  const keys = must.map((x) => slug(x).replace(/-/g, '')).filter((x) => x.length > 2);
+  const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=8&gsrsearch=${encodeURIComponent(`${q} filetype:bitmap`)}&prop=imageinfo&iiprop=url|extmetadata|mime|size&iiurlwidth=1600`;
+  let j;
+  for (let k = 0; ; k++) { // Commons limita las consultas seguidas (429 o "too busy"): se espera y se reintenta
+    const r = await fetchFn(u, { signal, headers: { 'User-Agent': 'ReelForge/0.8 (desktop video app)' } });
+    j = r.status === 429 ? { error: { code: 'too-busy' } } : r.ok ? await r.json() : { error: { code: `http ${r.status}` } };
+    if (!/busy/.test(j.error?.code || '') || k === 4) break;
+    await new Promise((ok) => setTimeout(ok, 4000 * (k + 1)));
+  }
+  if (j.error) throw new Error(`Commons: ${j.error.code}`);
+  const pages = Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index);
+  for (const p of pages) {
+    const ii = p.imageinfo?.[0], m = ii?.extmetadata || {};
+    const lic = plain(m.LicenseShortName?.value);
+    if (!ii || !/jpeg|png/.test(ii.mime) || ii.width < 500 || !FREE.test(lic)) continue;
+    const hay = slug(`${p.title} ${plain(m.ImageDescription?.value)}`).replace(/-/g, '');
+    if (!keys.every((k) => hay.includes(k))) continue;
+    return { url: ii.thumburl || ii.url, ext: /png/.test(ii.mime) ? 'png' : 'jpg', credit: plain(m.Artist?.value).slice(0, 120) || 'Autor desconocido', license: lic, link: ii.descriptionurl };
+  }
+  return null;
+}
+async function resolveImages(g, dir, { fetchFn = fetch, signal, log }) {
+  let changed = false;
+  for (const b of g.chapters.flatMap((c) => c.beats)) {
+    if (b.v.t !== 'img' || (b.v.file && existsSync(join(dir, 'img', b.v.file)))) continue;
+    const hit = await commonsImage(b.v.q, { fetchFn, signal }).catch((e) => { log(`⚠ Imagen "${b.v.q}": ${e.message}`); return null; });
+    if (!hit) { log(`⚠ Sin imagen libre para "${b.v.q}"; se muestra el texto`); continue; }
+    const file = `${createHash('sha1').update(hit.link).digest('hex').slice(0, 16)}.${hit.ext}`;
+    const res = await fetchFn(hit.url, { signal, headers: { 'User-Agent': 'ReelForge/0.8 (desktop video app)' } });
+    if (!res.ok) { log(`⚠ No se pudo bajar ${hit.link}`); continue; }
+    mkdirSync(join(dir, 'img'), { recursive: true });
+    writeFileSync(join(dir, 'img', file), Buffer.from(await res.arrayBuffer()));
+    Object.assign(b.v, { file, credit: hit.credit, license: hit.license, link: hit.link });
+    log(`🖼 ${b.v.cap || b.v.q}: ${hit.credit} (${hit.license})`); changed = true;
+  }
+  return changed ? saveGuion(g) : g;
+}
+
 export function srt(cues) {
   const t = (s) => { const ms = Math.round(s * 1000); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, ss = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
   return cues.map((c, i) => `${i + 1}\n${t(c.start)} --> ${t(c.end)}\n${c.text}\n`).join('\n');
@@ -315,6 +442,11 @@ function visual(v, id, S, E, refs) {
       js = `F("#${id} .ref",{opacity:0,y:60,rotation:-2},{opacity:1,y:0,rotation:0,duration:.55,ease:"back.out(1.5)"},${f2(S + 0.05)});F("#${id} .ref > *",{opacity:0,y:16},{opacity:1,y:0,duration:.35,stagger:.09,ease:"power3.out"},${f2(S + 0.3)});F("#${id} .rd",{color:"var(--ink)"},{color:"var(--acc)",duration:.3},${f2(S + Math.min(2, d * 0.5))});`;
       break;
     }
+    case 'img':
+      if (!v.file) { html = `<div class="txt">${esc(v.cap || '…')}</div>`; js = `wf("#${id} .txt",${f2(S + 0.1)});`; break; }
+      html = `<figure class="fig"><div class="fw"><img src="assets/${esc(v.file)}" alt=""></div><figcaption><b>${esc(v.cap)}</b><span>Imagen: ${esc(v.credit)} · ${esc(v.license)} · Wikimedia Commons</span></figcaption></figure>`;
+      js = `F("#${id} .fw",{clipPath:"inset(0 0 100% 0)"},{clipPath:"inset(0 0 0% 0)",duration:.7,ease:"power4.out"},${f2(S + 0.05)});F("#${id} .fw img",{scale:1.12},{scale:1,duration:${f2(Math.max(1, d))},ease:"power1.out"},${f2(S + 0.05)});F("#${id} figcaption > *",{opacity:0,y:14},{opacity:1,y:0,duration:.35,stagger:.1,ease:"power3.out"},${f2(S + 0.45)});`;
+      break;
     case 'sub':
       html = `<div class="sub"><div class="sbb">▶ Suscríbete</div><div class="sbbell">🔔</div><div class="sbh">${esc(v.handle || '')}</div></div>`;
       js = `pop("#${id} .sbb",${f2(S + 0.2)});F("#${id} .sbbell",{rotation:-25},{rotation:25,duration:.18,yoyo:true,repeat:7,ease:"sine.inOut"},${f2(S + 0.9)});fade("#${id} .sbbell",${f2(S + 0.8)},.2);fade("#${id} .sbh",${f2(S + 1.2)});`;
@@ -398,6 +530,12 @@ const css = (L) => `
   .tip { left:240px; right:240px; top:300px; display:flex; align-items:center; gap:70px; }
   .tpn { flex:none; width:260px; height:260px; border-radius:50%; background:var(--acc); color:var(--bg); font-size:180px; font-weight:800; display:flex; align-items:center; justify-content:center; }
   .tpt { font-size:92px; font-weight:800; line-height:1.05; letter-spacing:-.02em; text-wrap:balance; }
+  .fig { left:260px; right:260px; top:110px; margin:0; display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .fig .fw { max-width:100%; height:600px; overflow:hidden; border-radius:12px; border:3px solid var(--acc); }
+  .fig img { height:100%; width:auto; max-width:1400px; object-fit:cover; display:block; }
+  .fig figcaption { text-align:center; display:flex; flex-direction:column; gap:4px; }
+  .fig b { font:700 40px/1.1 var(--disp); color:var(--ink); }
+  .fig span { font:400 24px/1.25 var(--mono); max-width:1300px; color:var(--dim); }
   .ref { left:220px; right:220px; top:260px; padding:44px 54px; border:3px solid var(--acc); border-radius:14px; background:color-mix(in srgb, var(--bg) 92%, transparent); text-align:center; }
   .rk { font-family:var(--mono); font-size:24px; letter-spacing:.2em; text-transform:uppercase; color:var(--acc); }
   .rj { font-size:54px; font-weight:800; margin-top:10px; }
@@ -559,11 +697,11 @@ export function takesList(id) {
   }));
 }
 
-export async function buildLong(id, { render = true, only = null, log = () => {}, signal, fonts = 'C:/Windows/Fonts' } = {}) {
-  const g = loadGuion(id);
+export async function buildLong(id, { render = true, only = null, log = () => {}, signal, fonts = 'C:/Windows/Fonts', fetchFn } = {}) {
   const dir = projectDir(id);
-  const lint = lintGuion(g);
+  const lint = lintGuion(loadGuion(id));
   if (lint.errors.length) throw new Error(lint.errors.join(' '));
+  const g = await resolveImages(loadGuion(id), dir, { fetchFn, signal, log });
   const L = LOOKS[g.look] || LOOKS.pizarra;
   const cache = join(LONG_DIR, 'cache');
   mkdirSync(cache, { recursive: true });
@@ -607,6 +745,7 @@ export async function buildLong(id, { render = true, only = null, log = () => {}
     if (only && ch.id !== only) continue;
     mkdirSync(join(cdir, 'assets'), { recursive: true });
     copyFileSync(GSAP_FILE, join(cdir, 'assets', 'gsap.min.js'));
+    for (const b of ch.beats) if (b.v.t === 'img' && b.v.file) copyFileSync(join(dir, 'img', b.v.file), join(cdir, 'assets', b.v.file));
     for (const f of ['bahnschrift.ttf', 'CascadiaMono.ttf']) if (existsSync(join(fonts, f))) copyFileSync(join(fonts, f), join(cdir, 'assets', f));
     writeFileSync(join(cdir, 'hyperframes.json'), JSON.stringify({ $schema: 'https://hyperframes.heygen.com/schema/hyperframes.json', paths: { blocks: 'compositions', components: 'compositions/components', assets: 'assets' } }, null, 2));
     const said = lines.map((l, i) => (l ? i : -1)).filter((i) => i >= 0);

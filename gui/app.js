@@ -1838,13 +1838,14 @@ async function initLong(pick) {
   $('#lg-edit-card').classList.toggle('hidden', !st);
   $('#lg-voice-card').classList.toggle('hidden', !st);
   $('#lg-out-card').classList.toggle('hidden', !st?.video);
-  if (!st) return;
+  if (!st) { if (!lgc.loaded) initLongChat(null); return; }
   const g = st.guion;
   $('#lg-title').value = g.title; $('#lg-thumbtxt').value = g.thumb;
   $('#lg-json').value = JSON.stringify({ hook: g.hook, look: g.look, channel: g.channel, tags: g.tags, refs: g.refs, chapters: g.chapters }, null, 2);
   renderLongLint(st.lint);
   initLongVoice();
   initLongEdit();
+  if (!lgc.loaded) initLongChat(lg.id);
   for (const b of ['#lg-save', '#lg-verify', '#lg-build', '#lg-publish']) $(b).disabled = st.busy;
   if (st.video) {
     if ($('#lg-video').dataset.src !== st.video) { $('#lg-video').src = st.video; $('#lg-video').dataset.src = st.video; }
@@ -1856,6 +1857,42 @@ async function initLong(pick) {
     $('#lg-publish').disabled = st.busy || !!pub;
   }
 }
+// 💬 chat por capas
+const LG_LAYERS = [['idea', 'Idea'], ['indice', 'Índice'], ['fuentes', 'Fuentes'], ['capitulos', 'Capítulos'], ['estilo', 'Estilo'], ['video', 'Video']];
+const lgc = { id: null, chat: { layer: 'idea', messages: [] }, loaded: false, busy: false, live: null };
+async function initLongChat(id) {
+  lgc.id = id || null; lgc.loaded = true;
+  lgc.chat = await call('long:chatGet', lgc.id).catch(() => ({ layer: 'idea', messages: [] }));
+  renderLongChat();
+}
+function renderLongChat() {
+  const at = LG_LAYERS.findIndex((l) => l[0] === lgc.chat.layer);
+  $('#lg-layers').replaceChildren(...LG_LAYERS.map(([, n], i) => h('span', { class: 'badge', style: i === at ? 'background:var(--accent);color:#fff' : i < at ? 'opacity:.85' : 'opacity:.45' }, `${i < at ? '✔' : i + 1} ${n}`)));
+  $('#lg-chat-who').textContent = lgc.id ? `Proyecto: ${lg.state?.guion?.title || lgc.id}`.slice(0, 60) : 'Video nuevo';
+  const msgs = lgc.chat.messages.map((m) => h('div', { class: `msg ${m.role}` }, m.role === 'user' ? h('div', { class: 'plain' }, m.text) : [md(m.text), ...(m.log?.length ? [h('div', { class: 'tiny muted' }, m.log.join(' · '))] : [])]));
+  if (!msgs.length) msgs.push(h('div', { class: 'msg assistant' }, md('¿De qué quieres hacer tu video largo? Dime el tema, para quién es y cuántos minutos te imaginas.')));
+  if (lgc.busy) msgs.push(h('div', { class: 'msg assistant' }, [h('div', { class: 'status' }, lgc.live || 'Pensando…')]));
+  $('#lg-chat-msgs').replaceChildren(...msgs);
+  $('#lg-chat-msgs').scrollTop = 1e9;
+  $('#lg-chat-send').disabled = lgc.busy;
+}
+async function longChatSend() {
+  const text = $('#lg-chat-in').value.trim();
+  if (!text || lgc.busy) return;
+  lgc.busy = true; lgc.live = null;
+  lgc.chat.messages.push({ role: 'user', text }); $('#lg-chat-in').value = ''; renderLongChat();
+  try {
+    const r = await call('long:chat', lgc.id, text);
+    lgc.chat = r.chat;
+    if (r.id) { lgc.id = r.id; lgc.busy = false; await initLong(r.id); }
+  } catch (e) { lgc.chat.messages.pop(); $('#lg-chat-in').value = text; fail(e); }
+  lgc.busy = false; renderLongChat();
+}
+window.rf.onLongLog?.((l) => { lgc.live = l; if (lgc.busy) renderLongChat(); });
+$('#lg-chat-send').onclick = longChatSend;
+$('#lg-chat-in').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); longChatSend(); } };
+$('#lg-chat-new').onclick = () => { if (!lgc.busy) initLongChat(null); };
+
 // 🎙 tu voz: teleprompter de una frase a la vez
 const lv = { takes: [], i: 0, rec: null, stream: null, chunks: [] };
 async function initLongVoice() {
@@ -1936,7 +1973,7 @@ function longForm() {
 async function saveLong() {
   try { lg.state = await call('long:save', longForm()); renderLongLint(lg.state.lint); return true; } catch (e) { fail(e); return false; }
 }
-$('#lg-pick').onchange = () => initLong($('#lg-pick').value || null);
+$('#lg-pick').onchange = async () => { await initLong($('#lg-pick').value || null); if (!lgc.busy) initLongChat(lg.id); };
 $('#lg-open').onclick = () => lg.id && call('long:open', lg.id);
 $('#lg-write').onclick = async () => {
   $('#lg-write').disabled = true;

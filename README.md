@@ -142,6 +142,8 @@ La clave da acceso a tu FreeLLMAPI: no la compartas.
 
 Videos de 10 a 30 minutos en 16:9, por capítulos, en la vista **🎬 Video largo**:
 
+- **Chat por capas**: cuéntale tu idea y la IA arma el video paso a paso (idea → índice → fuentes → capítulos → estilo → video). Puedes pedir cambios como «reescribe el capítulo 3 más corto».
+- **Figuras reales**: imágenes de Wikimedia Commons con licencia libre. El autor y la licencia salen en pantalla, y el enlace queda en la descripción.
 - **Guion con IA**: primero el índice, luego cada capítulo con su presupuesto de palabras. Si pegas DOI, sólo usa ésas; todas las fuentes se comprueban en Crossref.
 - **Animación**: una cámara recorre un tablero con un protagonista por frase. Las palabras entran en cascada, el fondo tiene paralaje cuando viaja la cámara, hay una cortinilla entre capítulos y subtítulos palabra por palabra.
 - **8 estilos**: Pizarra, Plano técnico, Noche, Papel, Microscopio, Laboratorio, Neón y Documental.

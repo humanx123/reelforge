@@ -984,6 +984,7 @@ Al final muestra la referencia: ${run.reference}` : '' }, log, signal);
 
 // ── videos largos (16:9, más de 10 min, por capítulos) ──
 let longBusy = null;
+const LONG_DRAFT = () => join(LF.LONG_DIR, 'chat-nuevo.json');
 async function captureThumb(id) {
   const dir = LF.projectDir(id);
   writeFileSync(join(dir, 'miniatura.html'), LF.thumbHtml(LF.loadGuion(id)));
@@ -1098,6 +1099,28 @@ function longHandlers() {
       });
     },
     'long:open': (id) => shell.openPath(LF.projectDir(id)),
+    // 💬 chat por capas (id vacío = video nuevo; el borrador vive en chat-nuevo.json hasta que existe el índice)
+    'long:chatGet': (id) => (id ? LF.loadLongChat(id) : existsSync(LONG_DRAFT()) ? JSON.parse(readFileSync(LONG_DRAFT(), 'utf8')) : { layer: 'idea', messages: [] }),
+    'long:chatReset': (id) => { if (id) rmSync(LF.chatPath(id), { force: true }); else rmSync(LONG_DRAFT(), { force: true }); return true; },
+    'long:chat': async (id, message) => {
+      message = String(message || '').trim().slice(0, 4000);
+      if (!message) throw new Error('Escribe un mensaje.');
+      if (longBusy) throw new Error('Ya hay un video largo en proceso; espera a que termine.');
+      longBusy = id || '…';
+      const lines = [];
+      try {
+        const chat = handlers['long:chatGet'](id);
+        let g = id ? LF.loadGuion(id) : null;
+        const r = await LLM.askJson(LF.longChatPrompt({ g, layer: chat.layer, messages: chat.messages, message, minutes: 12 }), { log: () => {} });
+        const out = await LF.applyLongChat(g, r.do, { askJson: LLM.askJson, log: (l) => { lines.push(l); send('long:chatLog', l); } });
+        g = out.g;
+        chat.messages.push({ role: 'user', text: message }, { role: 'assistant', text: String(r.reply || '…'), log: lines });
+        chat.layer = out.layer || chat.layer;
+        if (g) { LF.saveLongChat(g.id, chat); if (!id) rmSync(LONG_DRAFT(), { force: true }); }
+        else { mkdirSync(LF.LONG_DIR, { recursive: true }); writeFileSync(LONG_DRAFT(), JSON.stringify(chat, null, 2)); }
+        return { id: g?.id || null, chat };
+      } finally { longBusy = null; }
+    },
     // ✏ editar un capítulo en el estudio de HyperFrames (hace falta generarlo una vez)
     'long:chapters': (id) => LF.loadGuion(id).chapters.map((c) => { const d = join(LF.projectDir(id), 'caps', c.id); return { id: c.id, name: c.name, ready: existsSync(join(d, 'index.html')), edited: LF.isEdited(d) }; }),
     'long:edit': (id, chId) => {

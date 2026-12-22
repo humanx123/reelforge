@@ -101,3 +101,33 @@ test('own voice takes are keyed by the line text and the enhanced one wins', () 
   assert.match(L.ownTake(dir, 'Hola mundo'), /-mejorada\.mp3$/);
   assert.equal(L.ownTake(dir, 'Otra frase'), null);
 });
+
+test('layered chat: outline → refs → write chapters by plan → look; plan survives normalize', async () => {
+  const fetchFn = async () => ({ ok: true, json: async () => ({ message: { DOI: '10.1/ok', title: ['A giant virus in amoebae'], 'container-title': ['Science'], published: { 'date-parts': [[2003]] }, author: [{ family: 'La Scola' }] } }) });
+  const asked = [];
+  const askJson = async (p) => { asked.push(p); return { beats: [{ say: say(18), v: { t: 'img', q: 'Mimivirus', cap: 'Mimivirus' } }] }; };
+  let { g, layer } = await L.applyLongChat(null, [{ op: 'outline', title: 'Virus chat', topic: 'virus', minutes: 12, chapters: [{ name: 'Intro', minutes: 1 }, { name: 'Medio', minutes: 8 }, { name: 'Cierre', minutes: 1 }] }], { askJson, fetchFn });
+  assert.equal(layer, 'fuentes'); assert.equal(g.plan.length, 3); assert.equal(g.chapters.length, 0);
+  ({ g, layer } = await L.applyLongChat(g, [{ op: 'refs', refs: [{ id: 'scola', doi: '10.1/ok', title: 'A giant virus in amoebae' }] }], { askJson, fetchFn }));
+  assert.equal(layer, 'capitulos'); assert.ok(g.refs.scola.verified);
+  ({ g, layer } = await L.applyLongChat(g, [{ op: 'write', chapters: [1], notes: 'más corto' }], { askJson, fetchFn }));
+  assert.equal(layer, null); assert.deepEqual(g.chapters.map((c) => c.name), ['Medio']); assert.match(asked.at(-1), /más corto/);
+  ({ g, layer } = await L.applyLongChat(g, [{ op: 'write', chapters: 'all' }, { op: 'look', look: 'neon' }, { op: 'look', look: 'inventado' }], { askJson, fetchFn }));
+  assert.deepEqual(g.chapters.map((c) => c.name), ['Intro', 'Medio', 'Cierre']); assert.equal(g.look, 'neon'); assert.equal(layer, 'video');
+  assert.deepEqual(L.loadGuion(g.id).plan.map((c) => c.name), ['Intro', 'Medio', 'Cierre']);
+  assert.match(L.longChatPrompt({ g, layer: 'video', messages: [], message: 'hola' }), /Medio \(8 min\) ✔ escrito/);
+});
+
+test('commons image: needs a free license and the subject in the file; credits go to the description', async () => {
+  const page = (title, lic, i) => ({ title, index: i, imageinfo: [{ mime: 'image/jpeg', width: 1200, url: 'u', thumburl: 't', descriptionurl: `https://commons.wikimedia.org/wiki/${title}`, extmetadata: { LicenseShortName: { value: lic }, Artist: { value: '<a href="x">Ana Pérez</a>' } } }] });
+  let calls = 0;
+  const fetchFn = async () => (calls++ === 0 ? { ok: false, status: 429 } : { ok: true, json: async () => ({ query: { pages: { a: page('File:Sputnik 1 satellite.jpg', 'Public domain', 1), b: page('File:Sputnik virophage NC.jpg', 'CC BY-NC 4.0', 2), c: page('File:Sputnik virophage TEM.jpg', 'CC BY-SA 4.0', 3) } } }) });
+  const hit = await L.commonsImage('Sputnik virophage', { fetchFn });
+  assert.equal(hit.link, 'https://commons.wikimedia.org/wiki/File:Sputnik virophage TEM.jpg');
+  assert.equal(hit.credit, 'Ana Pérez'); assert.equal(hit.license, 'CC BY-SA 4.0');
+  const g = L.normalizeGuion({ title: 'x', chapters: [{ name: 'A', beats: [{ say: 'uno', v: { t: 'img', q: 'Sputnik', cap: 'Virófago', file: '0123456789abcdef.jpg', credit: 'Ana Pérez', license: 'CC BY-SA 4.0', link: hit.link } }, { say: 'dos', v: { t: 'img', cap: 'malo', file: '../../x.jpg', link: 'https://evil.example/x' } }] }] });
+  assert.equal(g.chapters[0].beats[1].v.file, undefined);
+  assert.match(L.description(g, [0]), /Imágenes \(Wikimedia Commons\):\n• Virófago: Ana Pérez, CC BY-SA 4\.0\. https:\/\/commons/);
+  const html = L.chapterPage(g, g.chapters[0], [{ start: 0.5, end: 3 }, { start: 3.5, end: 5 }], 6, { from: 0, to: 1 }, '#f00');
+  assert.match(html, /src="assets\/0123456789abcdef\.jpg"/); assert.match(html, /Imagen: Ana Pérez · CC BY-SA 4\.0/);
+});
