@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, Menu, safeStorage, powerSaveBlocker, clipboard } from 'electron';
-import { existsSync, statSync, writeFileSync, copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, statSync, writeFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, dirname, resolve, sep, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,6 +38,7 @@ const { runStreaming, which } = await import('../src/run.mjs');
 const C = await import('../src/chat.mjs');
 const PUB = await import('../src/publish.mjs');
 const BOT = await import('../src/bot.mjs');
+const LF = await import('../src/longform.mjs');
 const { runDoctor } = await import('../src/doctor.mjs');
 const { HF_BIN } = await import('../src/config.mjs');
 const ST = await import('../src/styles.mjs');
@@ -127,6 +128,7 @@ function resolveRf(url) {
   let base;
   if (kind === 'ui') base = GUI_DIR;
   else if (kind === 'proj') base = join(PROJECTS_DIR, rest.shift() || '');
+  else if (kind === 'largo') base = join(LF.LONG_DIR, rest.shift() || '');
   else return null;
   const file = resolve(base, ...rest);
   if (file !== base && !file.startsWith(base + sep)) return null;
@@ -980,6 +982,137 @@ Al final muestra la referencia: ${run.reference}` : '' }, log, signal);
   };
 }
 
+// ── videos largos (16:9, más de 10 min, por capítulos) ──
+let longBusy = null;
+async function captureThumb(id) {
+  const dir = LF.projectDir(id);
+  writeFileSync(join(dir, 'miniatura.html'), LF.thumbHtml(LF.loadGuion(id)));
+  const w = new BrowserWindow({ show: false, width: 1280, height: 720, useContentSize: true, webPreferences: { offscreen: true, javascript: false } });
+  try {
+    await w.loadFile(join(dir, 'miniatura.html'));
+    await new Promise((r) => setTimeout(r, 400));
+    writeFileSync(join(dir, 'miniatura.jpg'), (await w.webContents.capturePage()).resize({ width: 1280, height: 720 }).toJPEG(90));
+  } finally { w.destroy(); }
+}
+function longState(id) {
+  const g = LF.loadGuion(id), dir = LF.projectDir(id);
+  const has = (f) => existsSync(join(dir, f));
+  return {
+    guion: g, lint: LF.lintGuion(g), looks: Object.fromEntries(Object.entries(LF.LOOKS).map(([k, v]) => [k, v.label])),
+    video: has('final.mp4') ? `rf://app/largo/${id}/final.mp4?t=${statSync(join(dir, 'final.mp4')).mtimeMs}` : null,
+    thumb: has('miniatura.jpg') ? `rf://app/largo/${id}/miniatura.jpg?t=${statSync(join(dir, 'miniatura.jpg')).mtimeMs}` : null,
+    description: has('descripcion.txt') ? readFileSync(join(dir, 'descripcion.txt'), 'utf8') : '',
+    qa: has('qa.json') ? JSON.parse(readFileSync(join(dir, 'qa.json'), 'utf8')) : null,
+    published: PUB.loadPublish(dir).history.filter((h) => h.status === 'ok'),
+    busy: longBusy === id, dir,
+  };
+}
+function longHandlers() {
+  const guard = (id, label, fn) => {
+    if (longBusy) throw new Error('Ya hay un video largo en proceso.');
+    longBusy = id;
+    return startTask(label, async (log, signal) => { try { return await fn(log, signal); } finally { longBusy = null; } });
+  };
+  return {
+    'long:list': () => LF.listLong(),
+    'long:get': (id) => longState(id),
+    'long:save': (g) => longState(LF.saveGuion(g).id),
+    'long:write': (form) => {
+      if (!String(form?.topic || '').trim()) throw new Error('Escribe el tema del video.');
+      return guard('…', `Guion largo: ${String(form.topic).slice(0, 40)}`, async (log, signal) => {
+        const g = await LF.writeGuion(form, { askJson: LLM.askJson, signal, log });
+        const l = LF.lintGuion(g);
+        log(`✔ Guion "${g.title}" · ${g.chapters.length} capítulos · ~${(l.seconds / 60).toFixed(1)} min`);
+        for (const e of l.errors) log(`✖ ${e}`);
+        for (const w of l.warnings.slice(0, 8)) log(`⚠ ${w}`);
+        send('long:changed', { id: g.id });
+        return 0;
+      });
+    },
+    'long:verify': (id) => guard(id, 'Comprobar fuentes en Crossref', async (log, signal) => {
+      const g = LF.loadGuion(id);
+      g.refs = await LF.verifyRefs(g.refs, { signal, log });
+      LF.saveGuion(g);
+      send('long:changed', { id });
+      return Object.values(g.refs).every((r) => r.verified) ? 0 : 1;
+    }),
+    // 🎙 tu voz: una toma por frase y su mejora con IA (mismo motor que las tomas de los reels)
+    'long:takes': (id) => LF.takesList(id),
+    'long:take': (id, key, bytes) => {
+      if (!LF.TAKE_KEY.test(key) || !LF.takesList(id).some((t) => t.key === key)) throw new Error('Esa frase ya no está en el guion.');
+      const v = join(LF.projectDir(id), 'voz');
+      mkdirSync(v, { recursive: true });
+      for (const f of [`${key}-mejorada.mp3`, `${key}-mejorada.trim.wav`, `${key}.trim.wav`]) rmSync(join(v, f), { force: true });
+      writeFileSync(join(v, `${key}.webm`), Buffer.from(bytes));
+      return LF.takesList(id);
+    },
+    'long:untake': (id, key) => {
+      if (!LF.TAKE_KEY.test(key)) throw new Error('Toma no válida.');
+      const v = join(LF.projectDir(id), 'voz');
+      if (existsSync(v)) for (const f of readdirSync(v)) if (f.startsWith(key)) rmSync(join(v, f), { force: true });
+      return LF.takesList(id);
+    },
+    'long:enhance': (id, method) => {
+      if (!VE.METHODS[method]) throw new Error('Método desconocido.');
+      const todo = LF.takesList(id).filter((t) => t.rec);
+      if (!todo.length) throw new Error('Graba al menos una frase primero.');
+      return guard(id, `Mejorar tu voz · ${VE.METHODS[method].label}`, async (log) => {
+        const v = join(LF.projectDir(id), 'voz');
+        let ok = 0;
+        for (const [i, t] of todo.entries()) {
+          log(`(${i + 1}/${todo.length}) ${t.say.slice(0, 60)}`);
+          const out = join(v, `${t.key}-mejorada.mp3`);
+          rmSync(out, { force: true });
+          try { const r = await VE.enhanceVoice(method, join(v, `${t.key}.webm`), out, { text: t.say }, log); for (const w of r.warnings || []) log(`⚠ ${w}`); ok++; } catch (e) { log(`⚠ ${e.message}`); }
+        }
+        log(`✔ ${ok} de ${todo.length} frases mejoradas. Escúchalas: si alguna suena peor, vuelve a grabarla.`);
+        return ok ? 0 : 1;
+      });
+    },
+    'long:build': (id) => guard(id, `Video largo: ${LF.loadGuion(id).title.slice(0, 40)}`, async (log, signal) => {
+      const res = await LF.buildLong(id, { log, signal });
+      log('🖼 Miniatura…');
+      await captureThumb(id).catch((e) => log(`⚠ Sin miniatura: ${e.message}`));
+      log('🔎 Revisión de calidad…');
+      const info = await probeVideo(res.file);
+      const qa = LF.scoreLong({ info, measures: await measureVideo(res.file, info, signal) });
+      writeFileSync(join(LF.projectDir(id), 'qa.json'), JSON.stringify(qa, null, 2));
+      for (const c of qa.checks) log(`${c.ok ? '✔' : '⚠'} ${c.label}${c.detail ? ` · ${c.detail}` : ''}`);
+      send('long:changed', { id });
+      return 0;
+    }),
+    'long:publish': (id, { privacy, title, description, tags = [], category = '27' } = {}) => {
+      const dir = LF.projectDir(id), file = join(dir, 'final.mp4');
+      if (!existsSync(file)) throw new Error('Primero genera el video.');
+      if (!['private', 'unlisted', 'public'].includes(privacy)) throw new Error('Elige la visibilidad.');
+      if (!PUB.accounts().youtube.ready) throw new Error('YouTube no está conectado: hazlo en 🔗 Redes.');
+      if (PUB.alreadyPublished(dir, 'final.mp4', ['youtube']).length) throw new Error('Este video ya se subió a YouTube.');
+      return guard(id, 'Subir video largo a YouTube', async (log, signal) => {
+        const posts = { youtube: { title, description, hashtags: tags } };
+        const [r] = await PUB.publishAll({ dir, source: file, file, networks: ['youtube'], posts, opts: { privacy, category, ai: true }, log, signal });
+        if (r.status === 'ok' && existsSync(join(dir, 'miniatura.jpg'))) {
+          await PUB.youtubeThumbnail(r.id, join(dir, 'miniatura.jpg'), { signal }).then(() => log('✔ Miniatura puesta'), (e) => log(`⚠ YouTube no aceptó la miniatura (el canal debe estar verificado): ${e.message.slice(0, 120)}. Súbela a mano en Studio.`));
+        }
+        send('long:changed', { id });
+        return r.status === 'ok' ? 0 : 1;
+      });
+    },
+    'long:open': (id) => shell.openPath(LF.projectDir(id)),
+    // ✏ editar un capítulo en el estudio de HyperFrames (hace falta generarlo una vez)
+    'long:chapters': (id) => LF.loadGuion(id).chapters.map((c) => { const d = join(LF.projectDir(id), 'caps', c.id); return { id: c.id, name: c.name, ready: existsSync(join(d, 'index.html')), edited: LF.isEdited(d) }; }),
+    'long:edit': (id, chId) => {
+      const d = join(LF.projectDir(id), 'caps', String(chId));
+      if (!LF.loadGuion(id).chapters.some((c) => c.id === chId) || !existsSync(join(d, 'index.html'))) throw new Error('Genera el video una vez antes de editar ese capítulo.');
+      return handlers['run:preview'](d);
+    },
+    'long:unedit': (id, chId) => {
+      if (!LF.loadGuion(id).chapters.some((c) => c.id === chId)) throw new Error('Capítulo desconocido.');
+      rmSync(join(LF.projectDir(id), 'caps', chId, 'index.html'), { force: true });
+      return true;
+    },
+  };
+}
+
 const handlers = {
   'app:info': () => ({
     projectsDir: PROJECTS_DIR,
@@ -1218,6 +1351,7 @@ const handlers = {
     });
   },
   ...botHandlers(),
+  ...longHandlers(),
   'run:syncSkills': () =>
     startTask('Sincronizar repos de skills', async (log) => {
       const res = await S.syncAll(log);

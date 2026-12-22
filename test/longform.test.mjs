@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+process.env.REELFORGE_HOME = mkdtempSync(join(tmpdir(), 'rf-long-'));
+const L = await import('../src/longform.mjs');
+
+const say = (n) => Array.from({ length: n }, (_, i) => `palabra${i}`).join(' ');
+const chapter = (name, beats) => ({ name, beats: Array.from({ length: beats }, (_, i) => ({ say: say(18), v: i % 2 ? { t: 'text', text: 'Hola' } : { t: 'big', big: '9', label: 'x' } })) });
+
+test('normalize fixes unknown templates, fake refs and doi urls', () => {
+  const g = L.normalizeGuion({ title: 'Virus gigantes', refs: [{ id: 'La Scola', doi: 'https://doi.org/10.1126/science.1081867' }],
+    chapters: [{ name: 'A', beats: [{ say: 'uno', v: { t: 'nope', text: 'x' } }, { say: 'dos', v: { t: 'ref', ref: 'otra' } }, { say: 'tres', v: { t: 'ref', ref: 'la-scola' } }] }] });
+  assert.equal(g.id, 'virus-gigantes');
+  assert.equal(g.refs['la-scola'].doi, '10.1126/science.1081867');
+  assert.deepEqual(g.chapters[0].beats.map((b) => b.v.t), ['text', 'text', 'ref']);
+});
+
+test('lint blocks short videos and unverified sources, passes a 10+ min script', () => {
+  const short = L.normalizeGuion({ title: 'x', chapters: [chapter('A', 3), chapter('B', 3), chapter('C', 3)] });
+  assert.match(L.lintGuion(short).errors.join(), /faltan/);
+  const long = L.normalizeGuion({ title: 'x', refs: [{ id: 'a', doi: '10.1/x', verified: true }], chapters: [chapter("A", 34), chapter("B", 34), { ...chapter("C", 34), beats: [...chapter("C", 34).beats, { say: 'suscríbete', v: { t: 'sub' } }] }] });
+  const l = L.lintGuion(long);
+  assert.deepEqual(l.errors, []);
+  assert.ok(l.seconds >= 600);
+  long.refs.a.verified = false;
+  assert.match(L.lintGuion(long).errors.join(), /Crossref/);
+});
+
+test('verifyRefs keeps real DOIs with Crossref metadata and flags mismatches', async () => {
+  const fetchFn = async (url) => url.includes('bad')
+    ? { ok: false, status: 404 }
+    : { ok: true, json: async () => ({ message: { DOI: '10.1/ok', title: ['A giant virus in amoebae'], 'container-title': ['Science'], published: { 'date-parts': [[2003, 3]] }, author: [{ family: 'La Scola', given: 'Bernard' }, { family: 'X' }] } }) };
+  const out = await L.verifyRefs({ ok: { id: 'ok', doi: '10.1/ok', title: 'A giant virus in amoebae' }, wrong: { id: 'wrong', doi: '10.1/ok', title: 'Plastic in testicles' }, bad: { id: 'bad', doi: '10.1/bad' } }, { fetchFn });
+  assert.equal(out.ok.verified, true);
+  assert.equal(out.ok.authors, 'La Scola B, et al.');
+  assert.equal(out.ok.journal, 'Science');
+  assert.equal(out.wrong.verified, false);
+  assert.equal(out.bad.verified, false);
+});
+
+test('writeGuion asks for an outline, then one call per chapter, and saves it', async () => {
+  const prompts = [];
+  const askJson = async (p) => {
+    prompts.push(p);
+    if (prompts.length === 1) return { title: 'Virus gigantes', thumb: 'Virus gigantes', hook: '¿Y si un virus fuera más grande que una bacteria?', tags: ['virus'], refs: [], chapters: [{ id: 'intro', name: 'Intro', minutes: 1 }, { id: 'a', name: 'Mimivirus', minutes: 5 }, { id: 'b', name: 'Cierre', minutes: 1 }] };
+    return { beats: [{ say: say(15), v: { t: 'text', text: 'x' } }] };
+  };
+  const g = await L.writeGuion({ topic: 'virus gigantes', minutes: 12 }, { askJson });
+  assert.equal(prompts.length, 4);
+  assert.match(prompts[0], /12 minutos/);
+  assert.match(prompts[2], /unas 15\d\d palabras/); // 5/7 of 12 min at 175 wpm, +5 %
+  assert.equal(L.loadGuion(g.id).chapters.length, 3);
+  assert.equal(L.listLong()[0].id, 'virus-gigantes');
+});
+
+test('description has YouTube chapter stamps and sources; srt timing is right', () => {
+  const g = L.normalizeGuion({ title: 't', hook: 'h', refs: [{ id: 'a', doi: '10.1/x', authors: 'A', date: '2003', title: 'T', journal: 'J' }], chapters: [chapter('Intro', 1), chapter('Dos', 1)] });
+  const d = L.description(g, L.chapterStarts([65.2, 30]));
+  assert.match(d, /^0:00 Intro$/m);
+  assert.match(d, /^1:05 Dos$/m);
+  assert.match(d, /https:\/\/doi.org\/10.1\/x/);
+  assert.match(L.srt([{ start: 3661.5, end: 3662, text: 'hola' }]), /01:01:01,500 --> 01:01:02,000\nhola/);
+});
+
+test('chapter page renders every template and the camera timeline', () => {
+  const refs = { a: { id: 'a', doi: '10.1/x', authors: 'A', date: '2003', title: 'T', journal: 'J' } };
+  const vs = [{ t: 'title', n: '1', text: 'x' }, { t: 'count', to: 5, label: 'l' }, { t: 'dots', n: 10, k: 3, label: 'l' }, { t: 'bars', label: 'l', bars: [{ l: 'a', v: 1, s: '1' }] }, { t: 'list', items: ['a'] },
+    { t: 'compare', a: 'a', av: 'b', b: 'c', bv: 'd' }, { t: 'steps', items: ['a', 'b'] }, { t: 'timeline', items: [{ y: '1', l: 'a' }] }, { t: 'quote', text: 'q', who: 'w' }, { t: 'warn', text: 'w' }, { t: 'tip', n: '1', text: 't' }, { t: 'ref', ref: 'a' }, { t: 'sub' }];
+  const g = L.normalizeGuion({ title: 't', refs: Object.values(refs), chapters: [{ name: 'A', beats: vs.map((v) => ({ say: 'dos palabras', v })) }] });
+  const T = vs.map((_, i) => ({ start: 0.5 + i * 4, end: 3 + i * 4 }));
+  const html = L.chapterPage(g, g.chapters[0], T, T.at(-1).end + 1, { from: 0, to: 1 }, '#fff');
+  assert.equal((html.match(/class="cell"/g) || []).length, vs.length);
+  assert.match(html, /window.__timelines\["main"\] = tl/);
+  assert.match(html, /draw\("#s1"/);
+  assert.match(html, /id="wipe"[^>]*><b>A<\/b>/);
+  assert.match(html, /wf\("#c0 \.tt"/);
+  assert.equal((html.match(/<circle /g) || []).length, 22);
+  assert.match(L.thumbHtml(g), /<span>T<\/span>/);
+});
+
+test('long QA wants 16:9 1080p, 10+ min, -14 LUFS and no black or frozen stretches', () => {
+  const info = { width: 1920, height: 1080, duration: 700, hasAudio: true };
+  assert.equal(L.scoreLong({ info, measures: { lufs: -14.1, peak: -1.6, silences: [], black: [], freezes: [] } }).ok, true);
+  const bad = L.scoreLong({ info: { ...info, duration: 300 }, measures: { lufs: -20, freezes: [8] } });
+  assert.deepEqual(bad.checks.filter((c) => !c.ok).map((c) => c.label), ['Dura más de 10 min', 'Volumen de YouTube (-14 LUFS)', 'La imagen no se queda quieta más de 6 s']);
+});
+
+test('own voice takes are keyed by the line text and the enhanced one wins', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lfv-'));
+  const k = L.takeKey('Hola mundo ');
+  assert.match(k, L.TAKE_KEY);
+  assert.equal(k, L.takeKey('Hola mundo'));
+  assert.equal(L.ownTake(dir, 'Hola mundo'), null);
+  mkdirSync(join(dir, 'voz'));
+  writeFileSync(join(dir, 'voz', `${k}.webm`), 'x');
+  assert.match(L.ownTake(dir, 'Hola mundo'), /\.webm$/);
+  writeFileSync(join(dir, 'voz', `${k}-mejorada.mp3`), 'x');
+  assert.match(L.ownTake(dir, 'Hola mundo'), /-mejorada\.mp3$/);
+  assert.equal(L.ownTake(dir, 'Otra frase'), null);
+});

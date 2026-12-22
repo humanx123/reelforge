@@ -34,6 +34,7 @@ function show(view) {
   if (view === 'llm') initLlm();
   if (view === 'social') initSocial();
   if (view === 'bot') initBot();
+  if (view === 'long') initLong();
 }
 document.addEventListener('click', (e) => {
   const nav = e.target.closest('[data-nav]');
@@ -1819,4 +1820,138 @@ $('#llm-test').onclick = async () => {
   $('#llm-note').textContent = 'Probando…';
   const r = await call('llm:test');
   $('#llm-note').textContent = r.ok ? `✔ ${r.detail}` : `✖ ${r.detail}`;
+};
+
+// ── video largo ──
+const lg = { id: null, state: null };
+async function initLong(pick) {
+  const list = await call('long:list');
+  lg.id = pick || (list.some((p) => p.id === lg.id) ? lg.id : list[0]?.id || null);
+  $('#lg-pick').replaceChildren(h('option', { value: '' }, list.length ? '— proyectos —' : 'Sin videos largos aún'), ...list.map((p) => h('option', { value: p.id }, `${p.done ? '✔ ' : ''}${p.title}`)));
+  $('#lg-pick').value = lg.id || '';
+  lg.state = lg.id ? await call('long:get', lg.id) : null;
+  const st = lg.state;
+  if (!$('#lg-look').options.length || (st?.looks && $('#lg-look').options.length !== Object.keys(st.looks).length)) {
+    const looks = st?.looks || { pizarra: 'Pizarra (oscuro, cuadrícula)', plano: 'Plano técnico (azul)', noche: 'Noche (espacio, tecnología)', papel: 'Papel (claro)' };
+    $('#lg-look').replaceChildren(...Object.entries(looks).map(([k, v]) => h('option', { value: k }, v)));
+  }
+  $('#lg-edit-card').classList.toggle('hidden', !st);
+  $('#lg-voice-card').classList.toggle('hidden', !st);
+  $('#lg-out-card').classList.toggle('hidden', !st?.video);
+  if (!st) return;
+  const g = st.guion;
+  $('#lg-title').value = g.title; $('#lg-thumbtxt').value = g.thumb;
+  $('#lg-json').value = JSON.stringify({ hook: g.hook, look: g.look, channel: g.channel, tags: g.tags, refs: g.refs, chapters: g.chapters }, null, 2);
+  renderLongLint(st.lint);
+  initLongVoice();
+  initLongEdit();
+  for (const b of ['#lg-save', '#lg-verify', '#lg-build', '#lg-publish']) $(b).disabled = st.busy;
+  if (st.video) {
+    if ($('#lg-video').dataset.src !== st.video) { $('#lg-video').src = st.video; $('#lg-video').dataset.src = st.video; }
+    $('#lg-thumb').src = st.thumb || '';
+    $('#lg-desc').value = st.description;
+    $('#lg-qa').replaceChildren(...(st.qa?.checks || []).map((c) => h('li', { class: c.ok ? 'ok' : 'err' }, `${c.ok ? '✔' : '⚠'} ${c.label}${c.detail ? ` · ${c.detail}` : ''}`)));
+    const pub = st.published[0];
+    $('#lg-pub').replaceChildren(pub ? h('a', { href: pub.url, target: '_blank' }, `Subido (${pub.privacy}): ${pub.url}`) : '');
+    $('#lg-publish').disabled = st.busy || !!pub;
+  }
+}
+// 🎙 tu voz: teleprompter de una frase a la vez
+const lv = { takes: [], i: 0, rec: null, stream: null, chunks: [] };
+async function initLongVoice() {
+  $('#lg-voice-card').classList.toggle('hidden', !lg.id);
+  if (!lg.id) return;
+  lv.takes = await call('long:takes', lg.id);
+  lv.i = Math.min(lv.i, Math.max(0, lv.takes.length - 1));
+  if (!$('#lg-method').options.length) {
+    try {
+      const e = await call('vrec:engine');
+      $('#lg-method').replaceChildren(...Object.entries(e.methods).filter(([k]) => !k.startsWith('el-')).map(([k, v]) => h('option', { value: k }, v)));
+      $('#lg-install').classList.toggle('hidden', !!e.ready?.dereverb);
+    } catch { $('#lg-method').replaceChildren(h('option', { value: 'dereverb' }, 'IA local · quitar eco de la habitación')); }
+  }
+  renderLongVoice();
+}
+function renderLongVoice() {
+  const t = lv.takes[lv.i], n = lv.takes.filter((x) => x.rec).length;
+  $('#lg-vcount').textContent = `${n}/${lv.takes.length} grabadas`;
+  $('#lg-pos').textContent = t ? `${lv.i + 1}/${lv.takes.length} · ${t.ch}${t.rec ? (t.better ? ' · ✔ mejorada' : ' · ✔ grabada') : ''}` : '';
+  $('#lg-prompt').textContent = t ? t.say : 'El guion no tiene frases todavía.';
+  $('#lg-rec').textContent = lv.rec ? '⏹ Parar' : (t?.rec ? '⏺ Grabar otra vez' : '⏺ Grabar');
+  $('#lg-play').disabled = $('#lg-del').disabled = !t?.rec || !!lv.rec;
+  $('#lg-enhance').disabled = !n || !!lv.rec;
+}
+async function longRecToggle() {
+  const t = lv.takes[lv.i];
+  if (!t) return;
+  if (lv.rec) { lv.rec.stop(); return; }
+  try { lv.stream ||= await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
+  catch { return fail(new Error('No pude usar el micrófono: revisa el permiso de Windows.')); }
+  const mime = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  lv.chunks = [];
+  lv.rec = new MediaRecorder(lv.stream, mime ? { mimeType: mime, audioBitsPerSecond: 160000 } : {});
+  lv.rec.ondataavailable = (e) => e.data.size && lv.chunks.push(e.data);
+  lv.rec.onstop = async () => {
+    lv.rec = null;
+    const blob = new Blob(lv.chunks, { type: mime || 'audio/webm' });
+    try {
+      lv.takes = await call('long:take', lg.id, t.key, new Uint8Array(await blob.arrayBuffer()));
+      if (lv.i < lv.takes.length - 1) lv.i++;
+    } catch (e) { fail(e); }
+    renderLongVoice();
+  };
+  lv.rec.start();
+  renderLongVoice();
+}
+$('#lg-rec').onclick = longRecToggle;
+$('#lg-prev').onclick = () => { if (!lv.rec && lv.i > 0) { lv.i--; renderLongVoice(); } };
+$('#lg-next').onclick = () => { if (!lv.rec && lv.i < lv.takes.length - 1) { lv.i++; renderLongVoice(); } };
+$('#lg-play').onclick = () => { const t = lv.takes[lv.i]; if (t?.rec) new Audio(`rf://app/largo/${lg.id}/voz/${t.key}${t.better ? '-mejorada.mp3' : '.webm'}?t=${Date.now()}`).play(); };
+$('#lg-del').onclick = async () => { const t = lv.takes[lv.i]; if (t && confirm('¿Borrar la toma de esta frase?')) { lv.takes = await call('long:untake', lg.id, t.key).catch(fail) || lv.takes; renderLongVoice(); } };
+$('#lg-enhance').onclick = async () => { try { await task('long:enhance', lg.id, $('#lg-method').value); } catch (e) { fail(e); } initLongVoice(); };
+$('#lg-install').onclick = async () => { try { await task('vrec:install'); $('#lg-method').replaceChildren(); } catch (e) { fail(e); } initLongVoice(); };
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || $('#view-long').classList.contains('hidden') || /INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName)) return;
+  e.preventDefault(); longRecToggle();
+});
+async function initLongEdit() {
+  const chs = lg.id ? await call('long:chapters', lg.id).catch(() => []) : [];
+  $('#lg-edit2-card').classList.toggle('hidden', !chs.some((c) => c.ready));
+  const keep = $('#lg-chap').value;
+  $('#lg-chap').replaceChildren(...chs.filter((c) => c.ready).map((c) => h('option', { value: c.id }, `${c.edited ? '✏ ' : ''}${c.name}`)));
+  if (chs.some((c) => c.id === keep)) $('#lg-chap').value = keep;
+}
+$('#lg-hf').onclick = async () => { try { await call('long:edit', lg.id, $('#lg-chap').value); toast('Abriendo el estudio de HyperFrames…'); } catch (e) { fail(e); } };
+$('#lg-hfstop').onclick = () => lg.id && call('run:stopPreview', `${lg.state.dir}/caps/${$('#lg-chap').value}`).catch(fail);
+$('#lg-unedit').onclick = async () => { if (confirm('¿Borrar tu edición de este capítulo? Se regenerará al volver a generar el video.')) { await call('long:unedit', lg.id, $('#lg-chap').value).catch(fail); initLongEdit(); } };
+function renderLongLint(l) {
+  $('#lg-dur').textContent = `~${(l.seconds / 60).toFixed(1)} min · ${l.words} palabras`;
+  $('#lg-dur').className = `badge ${l.errors.length ? 'no' : 'ok'}`;
+  $('#lg-lint').replaceChildren(...l.errors.map((e) => h('div', { class: 'err' }, `✖ ${e}`)), ...l.warnings.slice(0, 10).map((w) => h('div', { class: 'muted' }, `⚠ ${w}`)));
+}
+function longForm() {
+  const body = JSON.parse($('#lg-json').value);
+  return { ...lg.state.guion, ...body, id: lg.id, title: $('#lg-title').value, thumb: $('#lg-thumbtxt').value };
+}
+async function saveLong() {
+  try { lg.state = await call('long:save', longForm()); renderLongLint(lg.state.lint); return true; } catch (e) { fail(e); return false; }
+}
+$('#lg-pick').onchange = () => initLong($('#lg-pick').value || null);
+$('#lg-open').onclick = () => lg.id && call('long:open', lg.id);
+$('#lg-write').onclick = async () => {
+  $('#lg-write').disabled = true;
+  try { await task('long:write', { topic: $('#lg-topic').value, minutes: $('#lg-min').value, look: $('#lg-look').value, dois: $('#lg-dois').value, notes: $('#lg-notes').value }); } finally { $('#lg-write').disabled = false; lg.id = null; initLong(); }
+};
+$('#lg-save').onclick = async () => { if (await saveLong()) toast('✔ Guion guardado'); };
+$('#lg-verify').onclick = async () => { if (await saveLong()) { await task('long:verify', lg.id); initLong(lg.id); } };
+$('#lg-build').onclick = async () => {
+  if (!(await saveLong())) return;
+  if (lg.state.lint.errors.length) return toast('✖ Corrige los errores del guion primero');
+  initLong(lg.id); await task('long:build', lg.id); initLong(lg.id);
+};
+$('#lg-publish').onclick = async () => {
+  const privacy = $('#lg-privacy').value;
+  if (!confirm(`¿Subir "${$('#lg-title').value}" a YouTube como ${$('#lg-privacy').selectedOptions[0].text}?`)) return;
+  await task('long:publish', lg.id, { privacy, title: $('#lg-title').value, description: $('#lg-desc').value, tags: lg.state.guion.tags });
+  initLong(lg.id);
 };

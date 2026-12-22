@@ -138,6 +138,19 @@ reelforge skills list | install <nombre|all> | uninstall <nombre|all>
 
 La clave da acceso a tu FreeLLMAPI: no la compartas.
 
+## 🎬 Video largo para YouTube
+
+Videos de 10 a 30 minutos en 16:9, por capítulos, en la vista **🎬 Video largo**:
+
+- **Guion con IA**: primero el índice, luego cada capítulo con su presupuesto de palabras. Si pegas DOI, sólo usa ésas; todas las fuentes se comprueban en Crossref.
+- **Animación**: una cámara recorre un tablero con un protagonista por frase. Las palabras entran en cascada, el fondo tiene paralaje cuando viaja la cámara, hay una cortinilla entre capítulos y subtítulos palabra por palabra.
+- **8 estilos**: Pizarra, Plano técnico, Noche, Papel, Microscopio, Laboratorio, Neón y Documental.
+- **Tu voz**: un teleprompter frase por frase (barra espaciadora para grabar). Las tomas se pueden mejorar con IA con el mismo motor de 🎙 Voz. Las frases sin grabar usan la voz sintética.
+- **Edición en HyperFrames**: abre cualquier capítulo en el estudio, edítalo, y ReelForge respeta tu edición al volver a generar.
+- **Salida**: volumen a -14 LUFS, descripción con capítulos y fuentes, subtítulos `.srt`, miniatura y una revisión de calidad antes de subir a YouTube (siempre eliges la visibilidad).
+
+Técnicas adaptadas (MIT) de Leonxlnx/cinetic, Moh4696/cinematic-skill, doorlessai/explainer-video y petergyang/video-explainer.
+
 ## Skills integradas
 
 Cualquiera de sus skills puede entrar en el *pipeline* de un proyecto; Claude lee su `SKILL.md` y la aplica sobre `index.html`.

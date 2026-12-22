@@ -205,6 +205,15 @@ async function publishYoutube({ file, post, opts, log, signal, commit }) {
   throw Object.assign(lost, { sent: true });
 }
 
+// Custom thumbnail (only verified channels can set one; the caller treats failure as a warning).
+export async function youtubeThumbnail(videoId, jpgFile, { signal } = {}) {
+  const token = await youtubeToken(signal);
+  const r = await http(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
+    method: 'POST', signal, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' }, body: await openAsBlob(jpgFile),
+  }, 'YouTube');
+  return check(r, 'YouTube');
+}
+
 // ── Meta: one token gives the Pages and their linked Instagram accounts ──
 export async function connectMeta({ token, appId, appSecret }, { signal } = {}) {
   let user = String(token || '').trim();
