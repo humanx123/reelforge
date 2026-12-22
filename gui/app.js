@@ -1835,6 +1835,8 @@ async function initLong(pick) {
     const looks = st?.looks || { pizarra: 'Pizarra (oscuro, cuadrícula)', plano: 'Plano técnico (azul)', noche: 'Noche (espacio, tecnología)', papel: 'Papel (claro)' };
     $('#lg-look').replaceChildren(...Object.entries(looks).map(([k, v]) => h('option', { value: k }, v)));
   }
+  if (!$('#lg-anim').options.length) { fillStyles($('#lg-anim'), 'limpio'); renderElementChecks('#lg-elements', []); }
+  if (st) { fillStyles($('#lg-anim'), st.guion.anim); renderElementChecks('#lg-elements', st.guion.elements); }
   $('#lg-edit-card').classList.toggle('hidden', !st);
   $('#lg-voice-card').classList.toggle('hidden', !st);
   $('#lg-out-card').classList.toggle('hidden', !st?.video);
@@ -1968,7 +1970,7 @@ function renderLongLint(l) {
 }
 function longForm() {
   const body = JSON.parse($('#lg-json').value);
-  return { ...lg.state.guion, ...body, id: lg.id, title: $('#lg-title').value, thumb: $('#lg-thumbtxt').value };
+  return { ...lg.state.guion, ...body, id: lg.id, title: $('#lg-title').value, thumb: $('#lg-thumbtxt').value, anim: $('#lg-anim').value, elements: selectedElements('#lg-elements') };
 }
 async function saveLong() {
   try { lg.state = await call('long:save', longForm()); renderLongLint(lg.state.lint); return true; } catch (e) { fail(e); return false; }
@@ -1977,7 +1979,7 @@ $('#lg-pick').onchange = async () => { await initLong($('#lg-pick').value || nul
 $('#lg-open').onclick = () => lg.id && call('long:open', lg.id);
 $('#lg-write').onclick = async () => {
   $('#lg-write').disabled = true;
-  try { await task('long:write', { topic: $('#lg-topic').value, minutes: $('#lg-min').value, look: $('#lg-look').value, dois: $('#lg-dois').value, notes: $('#lg-notes').value }); } finally { $('#lg-write').disabled = false; lg.id = null; initLong(); }
+  try { await task('long:write', { topic: $('#lg-topic').value, minutes: $('#lg-min').value, look: $('#lg-look').value, anim: $('#lg-anim').value, elements: selectedElements('#lg-elements'), dois: $('#lg-dois').value, notes: $('#lg-notes').value }); } finally { $('#lg-write').disabled = false; lg.id = null; initLong(); }
 };
 $('#lg-save').onclick = async () => { if (await saveLong()) toast('✔ Guion guardado'); };
 $('#lg-verify').onclick = async () => { if (await saveLong()) { await task('long:verify', lg.id); initLong(lg.id); } };

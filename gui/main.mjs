@@ -1111,7 +1111,7 @@ function longHandlers() {
       try {
         const chat = handlers['long:chatGet'](id);
         let g = id ? LF.loadGuion(id) : null;
-        const r = await LLM.askJson(LF.longChatPrompt({ g, layer: chat.layer, messages: chat.messages, message, minutes: 12 }), { log: () => {} });
+        const r = await LLM.askJson(LF.longChatPrompt({ g, layer: chat.layer, messages: chat.messages, message, minutes: 12 }), { log: () => {}, agent: true });
         const out = await LF.applyLongChat(g, r.do, { askJson: LLM.askJson, log: (l) => { lines.push(l); send('long:chatLog', l); } });
         g = out.g;
         chat.messages.push({ role: 'user', text: message }, { role: 'assistant', text: String(r.reply || '…'), log: lines });

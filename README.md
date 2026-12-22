@@ -143,10 +143,13 @@ La clave da acceso a tu FreeLLMAPI: no la compartas.
 Videos de 10 a 30 minutos en 16:9, por capítulos, en la vista **🎬 Video largo**:
 
 - **Chat por capas**: cuéntale tu idea y la IA arma el video paso a paso (idea → índice → fuentes → capítulos → estilo → video). Puedes pedir cambios como «reescribe el capítulo 3 más corto».
-- **Figuras reales**: imágenes de Wikimedia Commons con licencia libre. El autor y la licencia salen en pantalla, y el enlace queda en la descripción.
+- **Figuras reales**: figuras de artículos de acceso abierto (Europe PMC, CC BY, con su DOI) e imágenes de Wikimedia Commons con licencia libre. El autor y la licencia salen en pantalla, y el enlace queda en la descripción. Cada imagen se descarga y se comprueba; si una fuente pide verificación, prueba la otra.
+- **Esquemas animados**: la IA dibuja ilustraciones SVG que se trazan en pantalla al ritmo de la frase.
+- **Agente de fusión**: con FreeLLMAPI, el guion y el chat usan varios modelos a la vez y se quedan con la mejor respuesta.
 - **Guion con IA**: primero el índice, luego cada capítulo con su presupuesto de palabras. Si pegas DOI, sólo usa ésas; todas las fuentes se comprueban en Crossref.
 - **Animación**: una cámara recorre un tablero con un protagonista por frase. Las palabras entran en cascada, el fondo tiene paralaje cuando viaja la cámara, hay una cortinilla entre capítulos y subtítulos palabra por palabra.
 - **8 estilos**: Pizarra, Plano técnico, Noche, Papel, Microscopio, Laboratorio, Neón y Documental.
+- **Estilos de animación de los reels**: los mismos 54 estilos de los Shorts (Pizarra de gis, Crayón, Tipografía cinética, Neón, Planetas…) con su fondo animado, letra y transiciones, y los mismos elementos visuales para la IA.
 - **Tu voz**: un teleprompter frase por frase (barra espaciadora para grabar). Las tomas se pueden mejorar con IA con el mismo motor de 🎙 Voz. Las frases sin grabar usan la voz sintética.
 - **Edición en HyperFrames**: abre cualquier capítulo en el estudio, edítalo, y ReelForge respeta tu edición al volver a generar.
 - **Salida**: volumen a -14 LUFS, descripción con capítulos y fuentes, subtítulos `.srt`, miniatura y una revisión de calidad antes de subir a YouTube (siempre eliges la visibilidad).

@@ -127,7 +127,50 @@ test('commons image: needs a free license and the subject in the file; credits g
   assert.equal(hit.credit, 'Ana Pérez'); assert.equal(hit.license, 'CC BY-SA 4.0');
   const g = L.normalizeGuion({ title: 'x', chapters: [{ name: 'A', beats: [{ say: 'uno', v: { t: 'img', q: 'Sputnik', cap: 'Virófago', file: '0123456789abcdef.jpg', credit: 'Ana Pérez', license: 'CC BY-SA 4.0', link: hit.link } }, { say: 'dos', v: { t: 'img', cap: 'malo', file: '../../x.jpg', link: 'https://evil.example/x' } }] }] });
   assert.equal(g.chapters[0].beats[1].v.file, undefined);
-  assert.match(L.description(g, [0]), /Imágenes \(Wikimedia Commons\):\n• Virófago: Ana Pérez, CC BY-SA 4\.0\. https:\/\/commons/);
+  assert.match(L.description(g, [0]), /Imágenes y figuras \(licencias libres\):\n• Virófago: Ana Pérez, CC BY-SA 4\.0 \(Wikimedia Commons\)\. https:\/\/commons/);
   const html = L.chapterPage(g, g.chapters[0], [{ start: 0.5, end: 3 }, { start: 3.5, end: 5 }], 6, { from: 0, to: 1 }, '#f00');
   assert.match(html, /src="assets\/0123456789abcdef\.jpg"/); assert.match(html, /Imagen: Ana Pérez · CC BY-SA 4\.0/);
+});
+
+test('svg drawings: only shapes and text survive, unsafe ones fall back to text, and the page draws them', () => {
+  const ok = L.cleanSvg('<svg viewBox="0 0 800 500"><circle cx="200" cy="250" r="120" class="a" onload="alert(1)"/><path d="M1 1 L7 4" style="x"/><line x1="1" y1="2" x2="3" y2="4"/><text x="1" y="2">Virus</text></svg>');
+  assert.equal(ok, '<svg viewBox="0 0 800 500"><circle cx="200" cy="250" r="120" class="a" pathLength="1"/><path d="M1 1 L7 4" pathLength="1"/><line x1="1" y1="2" x2="3" y2="4" pathLength="1"/><text x="1" y="2">Virus</text></svg>');
+  for (const bad of ['<svg><script>x</script></svg>', '<svg><a href="x"><circle r="1"/></a></svg>', '<svg><foreignObject/></svg>', '<div/>', '<svg><circle r="1"/>']) assert.equal(L.cleanSvg(bad), null, bad);
+  const g = L.normalizeGuion({ title: 'x', chapters: [{ name: 'A', beats: [{ say: 'uno', v: { t: 'svg', svg: ok, cap: 'Así entra' } }, { say: 'dos', v: { t: 'svg', svg: '<svg><script/></svg>', cap: 'Malo' } }] }] });
+  assert.deepEqual(g.chapters[0].beats.map((b) => b.v.t), ['svg', 'text']);
+  assert.match(L.chapterPage(g, g.chapters[0], [{ start: 0.5, end: 3 }, { start: 3.5, end: 5 }], 6, { from: 0, to: 1 }, '#f00'), /class="ill"><svg viewBox[\s\S]*strokeDashoffset/);
+});
+
+test('paper figure: open CC article, caption must name the subject, cited with DOI', async () => {
+  const fig = (cap, href) => `<fig id="f"><label>Fig 2</label><caption><p>${cap}</p></caption><graphic xlink:href="${href}"/></fig>`;
+  const fetchFn = async (u) => u.includes('/search?')
+    ? { ok: true, json: async () => ({ resultList: { result: [{ pmcid: 'PMC1', license: 'cc by-nc' }, { pmcid: 'PMC22', license: 'cc by', doi: '10.1/x', authorString: 'Abrahao JS, Otro B.', journalInfo: { journal: { title: 'J Virol' } }, pubYear: '2026' }] } }) }
+    : { ok: true, text: async () => fig('Phylogeny of viruses', 'a.f001') + fig('Mimivirus capsid seen by cryo-EM', 'a.f002.webp') };
+  const hit = await L.paperFigure('Mimivirus capsid', { fetchFn });
+  assert.deepEqual(hit, { url: 'https://pmc.ncbi.nlm.nih.gov/articles/instance/22/bin/a.f002.webp', ext: 'webp', credit: 'Abrahao JS et al., J Virol (2026), Fig 2', license: 'CC BY', src: 'Europe PMC', link: 'https://doi.org/10.1/x' });
+});
+
+test('findImage: a captcha page instead of the figure falls back to the other source', async () => {
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(2000)]);
+  const fetchFn = async (u) => {
+    if (u.includes('/search?')) return { ok: true, json: async () => ({ resultList: { result: [{ pmcid: 'PMC9', license: 'cc by', doi: '10.1/y', authorString: 'A B.', pubYear: '2025' }] } }) };
+    if (u.includes('fullTextXML')) return { ok: true, text: async () => '<fig><label>Fig 1</label><caption>Phage tail</caption><graphic xlink:href="p.jpg"/></fig>' };
+    if (u.includes('pmc.ncbi')) return { ok: true, arrayBuffer: async () => Buffer.from('<html>recaptcha</html>'.padEnd(3000)) };
+    if (u.includes('commons.wikimedia.org/w/api.php')) return { ok: true, json: async () => ({ query: { pages: { a: { title: 'File:Phage tail.jpg', index: 1, imageinfo: [{ mime: 'image/jpeg', width: 900, url: 'https://upload/x.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Phage_tail.jpg', extmetadata: { LicenseShortName: { value: 'CC0' } } }] } } } }) };
+    return { ok: true, arrayBuffer: async () => jpg };
+  };
+  const logs = [];
+  const hit = await L.findImage({ q: 'Phage tail', de: 'articulo' }, { fetchFn, log: (m) => logs.push(m) });
+  assert.equal(hit.src, 'Wikimedia Commons'); assert.ok(L.isImage(hit.buf)); assert.match(logs.join('\n'), /Europe PMC no entregó la imagen/);
+});
+
+test('chapterPage: an animation style from the reels brings its background, palette, font and seams', () => {
+  const g = L.normalizeGuion({ title: 'T', look: 'pizarra', anim: 'pizarra', elements: ['numero', 'nada'], chapters: [{ name: 'Uno', beats: [{ say: 'a', v: { t: 'text', text: 'Hola' } }, { say: 'b', v: { t: 'text', text: 'Adiós' } }] }] });
+  assert.equal(g.anim, 'pizarra'); assert.deepEqual(g.elements, ['numero']);
+  assert.equal(L.normalizeGuion({ title: 'T', anim: 'inventado' }).anim, 'limpio');
+  const T = [{ start: 0, end: 2 }, { start: 3, end: 5 }];
+  const page = L.chapterPage(g, g.chapters[0], T, 6, { from: 0, to: 1 }, '#fff');
+  assert.match(page, /id="lookbg"/); assert.match(page, /id="seam-1"/); assert.match(page, /--bg:#24443a/); assert.match(page, /Segoe Print/);
+  const plain = L.chapterPage({ ...g, anim: 'limpio' }, g.chapters[0], T, 6, { from: 0, to: 1 }, '#fff');
+  assert.doesNotMatch(plain, /lookbg|seam-1/);
 });

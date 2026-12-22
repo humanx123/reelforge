@@ -5,6 +5,8 @@
 // capítulos, subtítulos por palabra, master a -14 LUFS y QA automática; de cinetic (Leonxlnx): ritmo y escalada.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { STYLES, ELEMENTS, styleBrief } from './styles.mjs';
+import { buildLook } from './looks.mjs';
 import { join } from 'node:path';
 import { HOME, HF_BIN, GSAP_FILE, writeFileAtomic } from './config.mjs';
 import { runStreaming } from './run.mjs';
@@ -43,7 +45,8 @@ export const TEMPLATES = {
   warn: '{t:"warn", text:"Lo que todavía no se sabe"}',
   tip: '{t:"tip", n:"1", text:"Consejo práctico"}',
   ref: '{t:"ref", ref:"id-de-la-fuente"}',
-  img: '{t:"img", q:"búsqueda en inglés para Wikimedia Commons (ej. Mimivirus electron micrograph)", cap:"pie de figura de 2 a 7 palabras"}',
+  img: '{t:"img", q:"búsqueda en inglés (ej. Mimivirus capsid structure)", de:"articulo o foto", cap:"pie de figura de 2 a 7 palabras"}',
+  svg: '{t:"svg", svg:"<svg viewBox=\'0 0 800 500\'>…</svg> esquema centrado que ocupe casi todo el viewBox, de 8 a 16 trazos (path, circle, ellipse, rect, line con x1 y1 x2 y2, polyline, polygon) y máximo 3 text cortos sin encimarse; formas reconocibles; class=\'a\' resalta lo que pasa en la frase, class=\'f\' rellena; sin colores ni estilos", cap:"pie de 2 a 7 palabras"}',
   sub: '{t:"sub"}',
 };
 
@@ -78,7 +81,8 @@ const RULES = `Reglas de un video largo que retiene (de canales de divulgación 
 - Beats cortos: "say" de 8 a 22 palabras (3 a 8 segundos). El foco cambia en cada beat; no repitas la misma plantilla dos veces seguidas.
 - Español de México, frases cortas, voz activa, sin muletillas ni adjetivos de anuncio. Números escritos con letra en "say".
 - Textos en pantalla de 1 a 7 palabras. Nada inventado que parezca real: "quote" sólo con palabras escritas de verdad; si dudas, usa "text".
-- Usa {t:"img"} para lo que se puede ver de verdad (fotos, micrografías, figuras de artículos, mapas): una cada 4 a 6 beats. La app busca una imagen con licencia libre en Wikimedia Commons y pone su crédito; no inventes enlaces.
+- Usa {t:"img"} para lo que se puede ver de verdad: una cada 4 a 6 beats. Con de:"articulo" la app trae una figura de un artículo open access con licencia Creative Commons (Europe PMC) y la cita con autor, revista y DOI; con de:"foto" busca primero en Wikimedia Commons. Prefiere figuras de artículos para resultados, estructuras y datos. No inventes enlaces.
+- Usa {t:"svg"} para explicar un mecanismo o un proceso que no tiene foto (cómo entra un virus, cómo se copia un gen): un dibujo de líneas que se traza solo, una cada 6 a 8 beats. Coordenadas dentro del viewBox, trazos grandes y claros, máximo 3 textos cortos.
 - Toda cifra y afirmación sale de las fuentes dadas. Dilo con honestidad cuando algo no está probado o es en animales.`;
 
 export const outlinePrompt = ({ topic, minutes, notes = '', refs = [], channel = '' }) => `Eres guionista de un canal de YouTube de divulgación en español${channel ? ` (${channel})` : ''}.
@@ -114,7 +118,8 @@ export function normalizeGuion(g = {}) {
   })).filter((c) => c.beats.length);
   return {
     id: slug(g.id || g.title), title: String(g.title || 'Video largo').slice(0, 100), thumb: String(g.thumb || '').slice(0, 40), hook: String(g.hook || ''),
-    topic: String(g.topic || ''), minutes: Number(g.minutes) || 12, look, voice: g.voice === 'config' ? 'config' : 'edge',
+    topic: String(g.topic || ''), minutes: Number(g.minutes) || 12, look, anim: STYLES[g.anim] ? g.anim : 'limpio',
+    elements: (Array.isArray(g.elements) ? g.elements : []).filter((k) => ELEMENTS[k]), voice: g.voice === 'config' ? 'config' : 'edge',
     tags: (Array.isArray(g.tags) ? g.tags : []).map(String).slice(0, 15), channel: String(g.channel || ''), refs, chapters,
     ...(g.plan?.length ? { plan: g.plan.slice(0, 14).map((c) => ({ name: String(c.name || '').slice(0, 40), goal: String(c.goal || ''), minutes: Number(c.minutes) || 1 })) } : {}),
   };
@@ -123,9 +128,11 @@ function fixVisual(v, refs) {
   if (!v || typeof v !== 'object' || !TEMPLATES[v.t]) return { t: 'text', text: String(v?.text || v?.label || '').slice(0, 60) || '…' };
   if (v.t === 'ref' && !refs[slug(v.ref)]) return { t: 'text', text: 'Fuente pendiente' };
   if (v.t === 'ref') return { t: 'ref', ref: slug(v.ref) };
+  if (v.t === 'svg') { const svg = cleanSvg(v.svg); return svg ? { t: 'svg', svg, cap: String(v.cap || '').slice(0, 60) } : { t: 'text', text: String(v.cap || '…').slice(0, 60) }; }
   if (v.t === 'img') {
     const o = { t: 'img', q: String(v.q || v.cap || '').slice(0, 120), cap: String(v.cap || '').slice(0, 60) };
-    if (/^[a-f0-9]{16}\.(jpg|png)$/.test(v.file || '')) Object.assign(o, { file: v.file, credit: String(v.credit || '').slice(0, 120), license: String(v.license || '').slice(0, 40), link: /^https:\/\/commons\.wikimedia\.org\//.test(v.link) ? v.link : '' });
+    if (v.de === 'articulo' || v.de === 'foto') o.de = v.de;
+    if (/^[a-f0-9]{16}\.(jpg|png|webp)$/.test(v.file || '')) Object.assign(o, { file: v.file, credit: String(v.credit || '').slice(0, 160), license: String(v.license || '').slice(0, 40), src: SOURCES.includes(v.src) ? v.src : SOURCES[0], link: /^https:\/\/(commons\.wikimedia\.org|doi\.org|europepmc\.org)\//.test(v.link) ? v.link : '' });
     return o;
   }
   const arr = (x) => (Array.isArray(x) ? x : []).slice(0, 6);
@@ -209,11 +216,11 @@ export async function refsFromDois(text, opts) {
 }
 
 // Escribe el guion con la IA: primero el plan, luego capítulo por capítulo (así el largo sí se cumple).
-export async function writeGuion({ topic, minutes = 12, notes = '', dois = '', look = 'pizarra', channel = '' }, { askJson, signal, log = () => {}, fetchFn } = {}) {
+export async function writeGuion({ topic, minutes = 12, notes = '', dois = '', look = 'pizarra', anim = 'limpio', elements = [], channel = '' }, { askJson, signal, log = () => {}, fetchFn } = {}) {
   minutes = Math.min(30, Math.max(MIN_MINUTES, Number(minutes) || 12));
   const given = dois ? await refsFromDois(dois, { fetchFn, signal, log }) : [];
   log(`Plan del video (${minutes} min)…`);
-  const outline = await askJson(outlinePrompt({ topic, minutes, notes, refs: given, channel }), { signal, log });
+  const outline = await askJson(outlinePrompt({ topic, minutes, notes, refs: given, channel }), { signal, log, agent: true });
   outline.refs = given.length ? given : (outline.refs || []).map((r) => ({ ...r, id: slug(r.id || r.doi) }));
   outline.chapters = (outline.chapters || []).slice(0, 14);
   if (!given.length && outline.refs.length) {
@@ -226,10 +233,10 @@ export async function writeGuion({ topic, minutes = 12, notes = '', dois = '', l
   for (const [i, ch] of outline.chapters.entries()) {
     const wordsTarget = Math.max(60, Math.round(((Number(ch.minutes) || 1) / totalMin) * minutes * WPM * 1.05));
     log(`Capítulo ${i + 1}/${outline.chapters.length}: ${ch.name} (~${wordsTarget} palabras)…`);
-    const r = await askJson(chapterPrompt({ outline, chapter: ch, index: i, wordsTarget, prevLast: chapters.at(-1)?.beats.at(-1)?.say }), { signal, log });
+    const r = await askJson(styleBrief({ style: anim, elements }) + chapterPrompt({ outline, chapter: ch, index: i, wordsTarget, prevLast: chapters.at(-1)?.beats.at(-1)?.say }), { signal, log, agent: true });
     chapters.push({ id: ch.id, name: ch.name, beats: r.beats || [] });
   }
-  return saveGuion({ ...outline, topic, minutes, look, channel, chapters, refs: outline.refs });
+  return saveGuion({ ...outline, topic, minutes, look, anim, elements, channel, chapters, refs: outline.refs });
 }
 
 // ── chat por capas: la IA arma el video una capa a la vez y el autor aprueba o corrige cada una ──
@@ -245,7 +252,7 @@ Construyes el video con el autor en capas, una a la vez, y en cada capa le muest
 2. indice: arma el título, el gancho y los capítulos (6 a 12: "Intro" primero, "Cierre" al final).
 3. fuentes: propone de 3 a 8 artículos revisados por pares con DOI exacto (o usa los DOI que dé el autor). Se comprueban en Crossref; los que no existen se descartan.
 4. capitulos: escribe los capítulos (uno, varios o todos, según pida el autor) y reescribe los que quiera cambiar.
-5. estilo: elige el estilo visual: ${Object.entries(LOOKS).map(([k, v]) => `${k} (${v.label})`).join(', ')}.
+5. estilo: elige el estilo visual: ${Object.entries(LOOKS).map(([k, v]) => `${k} (${v.label})`).join(', ')}. Y la animación (la misma lista de estilos de los reels): ${Object.entries(STYLES).map(([k, v]) => `${k} (${v.label})`).join(', ')}.
 6. video: dile que ya puede grabar su voz por frase (opcional) y pulsar «🎬 Generar video».
 No te saltes capas salvo que el autor lo pida. Habla corto y directo; no repitas el contenido de la capa en tu respuesta, el autor ya lo ve en pantalla.
 
@@ -262,6 +269,7 @@ Responde SOLO JSON: {"reply":"lo que le dices al autor","do":[acciones]}. Accion
 {"op":"refs","refs":[{"id":"corto","doi":"10.xxxx/...","title":"","authors":"Primer autor, et al.","date":"año","journal":""}]}
 {"op":"write","chapters":[índices del plan] o "all","notes":"indicaciones del autor para esos capítulos (opcional)"}
 {"op":"look","look":"clave del estilo"}
+{"op":"anim","anim":"clave de la animación"}
 {"op":"layer","layer":"${LAYER_IDS.join('|')}"} (para avanzar o volver de capa sin cambiar nada)`;
 
 // Aplica las acciones de la IA sobre el guion. askJson escribe los capítulos; fetchFn comprueba DOI en Crossref.
@@ -286,11 +294,13 @@ export async function applyLongChat(g, ops, { askJson, signal, log = () => {}, f
         const ch = plan[i], wordsTarget = Math.max(60, Math.round((ch.minutes / totalMin) * g.minutes * WPM * 1.05));
         log(`Capítulo ${i + 1}/${plan.length}: ${ch.name} (~${wordsTarget} palabras)…`);
         const prev = plan[i - 1] && written[slug(plan[i - 1].name)];
-        const r = await askJson(chapterPrompt({ outline, chapter: ch, index: i, wordsTarget, prevLast: prev?.beats.at(-1)?.say }) + (o.notes ? `\nIndicaciones del autor para este capítulo: ${o.notes}` : ''), { signal, log });
+        const r = await askJson(chapterPrompt({ outline, chapter: ch, index: i, wordsTarget, prevLast: prev?.beats.at(-1)?.say }) + (o.notes ? `\nIndicaciones del autor para este capítulo: ${o.notes}` : ''), { signal, log, agent: true });
         written[slug(ch.name)] = { name: ch.name, beats: r.beats || [] };
         g = saveGuion({ ...g, chapters: plan.map((c) => written[slug(c.name)]).filter(Boolean) });
       }
       if (plan.every((c) => written[slug(c.name)])) layer = 'estilo';
+    } else if (o.op === 'anim' && g && STYLES[o.anim]) {
+      g = saveGuion({ ...g, anim: o.anim }); log(`✔ Animación: ${STYLES[o.anim].label}`); layer = 'video';
     } else if (o.op === 'look' && g && LOOKS[o.look]) {
       g = saveGuion({ ...g, look: o.look }); log(`✔ Estilo: ${LOOKS[o.look].label}`); layer = 'video';
     } else if (o.op === 'layer' && LAYER_IDS.includes(o.layer)) layer = o.layer;
@@ -308,10 +318,82 @@ export function description(g, starts) {
     'Capítulos:',
     ...g.chapters.map((c, i) => `${fmtTime(starts[i] || 0)} ${c.name}`),
     ...(refs.length ? ['', 'Fuentes:', ...refs.map((r) => `• ${r.authors} (${r.date}). ${r.title}. ${r.journal}. https://doi.org/${r.doi}`)] : []),
-    ...(imgs(g).length ? ['', 'Imágenes (Wikimedia Commons):', ...imgs(g).map((v) => `• ${v.cap}: ${v.credit}, ${v.license}. ${v.link}`)] : []),
+    ...(imgs(g).length ? ['', 'Imágenes y figuras (licencias libres):', ...imgs(g).map((v) => `• ${v.cap}: ${v.credit}, ${v.license} (${v.src || SOURCES[0]}). ${v.link}`)] : []),
   ].join('\n');
 }
 const imgs = (g) => [...new Map(g.chapters.flatMap((c) => c.beats.map((b) => b.v)).filter((v) => v.t === 'img' && v.file).map((v) => [v.file, v])).values()];
+
+// Dibujos SVG de la IA: sólo figuras y texto, sin scripts, estilos, enlaces ni colores (el estilo los pinta).
+const SVG_TAGS = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'text']);
+const SVG_ATTRS = new Set(['viewbox', 'd', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'width', 'height', 'points', 'transform', 'class', 'font-size', 'text-anchor', 'stroke-width']);
+export function cleanSvg(src) {
+  src = String(src || '').trim();
+  if (src.length > 8000 || !/^<svg[\s>]/i.test(src)) return null;
+  let out = '', depth = 0, shapes = 0;
+  for (const m of src.matchAll(/<(\/?)([a-zA-Z]+)([^>]*?)(\/?)>|([^<]+)/g)) {
+    if (m[5] !== undefined) { if (depth && m[5].trim()) out += esc(m[5].trim().slice(0, 40)); continue; }
+    const tag = m[2].toLowerCase();
+    if (!SVG_TAGS.has(tag)) return null;
+    if (m[1]) { out += `</${tag}>`; depth--; continue; }
+    const attrs = [...m[3].matchAll(/([a-zA-Z][\w:-]*)\s*=\s*("([^"]*)"|'([^']*)')/g)]
+      .map((a) => [a[1].toLowerCase(), a[3] ?? a[4]]).filter(([k, val]) => SVG_ATTRS.has(k) && /^[-\w.,\s#%()]*$/.test(val) && !/url|script/i.test(val))
+      .map(([k, val]) => `${k === 'viewbox' ? 'viewBox' : k}="${esc(val)}"`);
+    if (tag !== 'svg' && tag !== 'g' && tag !== 'text') shapes++;
+    out += `<${tag}${attrs.length ? ' ' + attrs.join(' ') : ''}${tag === 'svg' || tag === 'g' || tag === 'text' ? '' : ' pathLength="1"'}${m[4] ? '/' : ''}>`;
+    if (!m[4]) depth++;
+  }
+  return depth === 0 && shapes > 0 && shapes <= 40 ? out : null;
+}
+
+export const SOURCES = ['Wikimedia Commons', 'Europe PMC'];
+const UA = { 'User-Agent': 'ReelForge/0.8 (desktop video app)' };
+const OPEN = /^(cc0|cc by|cc by-sa)$/i; // sin NC ni ND: se puede usar en un video con anuncios
+// Figura de un artículo open access (Europe PMC). El sujeto (dos primeras palabras) debe estar en el pie de la figura.
+export async function paperFigure(q, { fetchFn = fetch, signal } = {}) {
+  const w = String(q || '').split(/\s+/).filter(Boolean);
+  const keys = w.map((x) => slug(x).replace(/-/g, '')).filter((x) => x.length > 2);
+  const query = `(${w.join(' ')}) AND OPEN_ACCESS:y AND (LICENSE:"cc by" OR LICENSE:"cc0" OR LICENSE:"cc by-sa")`;
+  const r = await fetchFn(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(query)}&resultType=core&format=json&pageSize=6`, { signal, headers: UA });
+  if (!r.ok) throw new Error(`Europe PMC respondió ${r.status}`);
+  for (const a of ((await r.json()).resultList?.result || []).filter((a) => a.pmcid && OPEN.test(a.license || '')).slice(0, 4)) {
+    const x = await fetchFn(`https://www.ebi.ac.uk/europepmc/webservices/rest/${a.pmcid}/fullTextXML`, { signal, headers: UA });
+    if (!x.ok) continue;
+    // La figura cuyo pie tiene más palabras de la búsqueda; el sujeto (primera palabra) es obligatorio.
+    const figs = [...(await x.text()).matchAll(/<fig[\s>][\s\S]*?<\/fig>/g)].map(([fig]) => {
+      const hay = slug(plain(fig.match(/<caption[^>]*>([\s\S]*?)<\/caption>/)?.[1])).replace(/-/g, '');
+      return { fig, href: fig.match(/xlink:href="([^"]+)"/)?.[1], score: hay.includes(keys[0]) ? keys.filter((k) => hay.includes(k)).length : 0 };
+    }).filter((f) => f.href && f.score).sort((p, q) => q.score - p.score);
+    for (const { fig, href: h } of figs.slice(0, 1)) {
+      const href = /\.(jpe?g|png|webp)$/i.test(h) ? h : `${h}.jpg`;
+      const label = plain(fig.match(/<label>([\s\S]*?)<\/label>/)?.[1]) || 'figura';
+      const who = String(a.authorString || '').split(',')[0].trim();
+      return {
+        url: `https://pmc.ncbi.nlm.nih.gov/articles/instance/${a.pmcid.slice(3)}/bin/${href}`, ext: href.match(/(png|webp)$/i)?.[1].toLowerCase() || 'jpg',
+        credit: `${who}${/,/.test(a.authorString) ? ' et al.' : ''}, ${a.journalInfo?.journal?.title || a.journalTitle || 'artículo'} (${a.pubYear}), ${label}`.slice(0, 160),
+        license: a.license.toUpperCase(), src: 'Europe PMC',
+        link: a.doi ? `https://doi.org/${a.doi}` : `https://europepmc.org/article/PMC/${a.pmcid}`,
+      };
+    }
+  }
+  return null;
+}
+// Artículo primero si la IA pidió una figura de artículo; foto de Commons primero si pidió una foto. Si una fuente falla, prueba la otra.
+// Devuelve la imagen ya descargada: si una fuente entrega otra cosa (p. ej. PMC pide un captcha), se prueba la otra; nunca se salta la verificación.
+export async function findImage(v, opts = {}) {
+  const { fetchFn = fetch, signal, log = () => {} } = opts;
+  const order = v.de === 'foto' ? [commonsImage, paperFigure] : [paperFigure, commonsImage];
+  for (const fn of order) {
+    const hit = await fn(v.q, opts).catch((e) => { log(`⚠ ${e.message}`); return null; });
+    if (!hit) continue;
+    const res = await fetchFn(hit.url, { signal, headers: UA }).catch(() => null);
+    const buf = res?.ok ? Buffer.from(await res.arrayBuffer()) : null;
+    if (isImage(buf)) return { ...hit, buf };
+    log(`⚠ ${hit.src} no entregó la imagen (${res ? 'pidió verificación o respondió ' + res.status : 'sin conexión'}); pruebo otra fuente`);
+  }
+  return null;
+}
+// JPEG, PNG o WebP por sus primeros bytes (una página HTML con 200 no cuenta).
+export const isImage = (b) => !!b && b.length > 1000 && (b[0] === 0xff && b[1] === 0xd8 || b.toString('latin1', 1, 4) === 'PNG' || (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP'));
 
 // Busca en Wikimedia Commons una imagen con licencia libre y devuelve su archivo y su crédito.
 const FREE = /^(cc0|public domain|pd\b|cc[ -]by(-sa)?([ -]\d(\.\d)?)?$|cc[ -]by(-sa)? \d)/i;
@@ -342,23 +424,22 @@ async function commonsOnce(q, { fetchFn = fetch, signal, must = [] } = {}) {
     if (!ii || !/jpeg|png/.test(ii.mime) || ii.width < 500 || !FREE.test(lic)) continue;
     const hay = slug(`${p.title} ${plain(m.ImageDescription?.value)}`).replace(/-/g, '');
     if (!keys.every((k) => hay.includes(k))) continue;
-    return { url: ii.thumburl || ii.url, ext: /png/.test(ii.mime) ? 'png' : 'jpg', credit: plain(m.Artist?.value).slice(0, 120) || 'Autor desconocido', license: lic, link: ii.descriptionurl };
+    return { url: ii.thumburl || ii.url, ext: /png/.test(ii.mime) ? 'png' : 'jpg', credit: plain(m.Artist?.value).slice(0, 120) || 'Autor desconocido', license: lic, link: ii.descriptionurl, src: 'Wikimedia Commons' };
   }
   return null;
 }
 async function resolveImages(g, dir, { fetchFn = fetch, signal, log }) {
   let changed = false;
   for (const b of g.chapters.flatMap((c) => c.beats)) {
-    if (b.v.t !== 'img' || (b.v.file && existsSync(join(dir, 'img', b.v.file)))) continue;
-    const hit = await commonsImage(b.v.q, { fetchFn, signal }).catch((e) => { log(`⚠ Imagen "${b.v.q}": ${e.message}`); return null; });
+    if (b.v.t !== 'img' || (b.v.file && existsSync(join(dir, 'img', b.v.file)) && isImage(readFileSync(join(dir, 'img', b.v.file))))) continue;
+    if (b.v.file) { changed = true; for (const k of ['file', 'credit', 'license', 'link', 'src']) delete b.v[k]; }
+    const hit = await findImage(b.v, { fetchFn, signal, log });
     if (!hit) { log(`⚠ Sin imagen libre para "${b.v.q}"; se muestra el texto`); continue; }
     const file = `${createHash('sha1').update(hit.link).digest('hex').slice(0, 16)}.${hit.ext}`;
-    const res = await fetchFn(hit.url, { signal, headers: { 'User-Agent': 'ReelForge/0.8 (desktop video app)' } });
-    if (!res.ok) { log(`⚠ No se pudo bajar ${hit.link}`); continue; }
     mkdirSync(join(dir, 'img'), { recursive: true });
-    writeFileSync(join(dir, 'img', file), Buffer.from(await res.arrayBuffer()));
-    Object.assign(b.v, { file, credit: hit.credit, license: hit.license, link: hit.link });
-    log(`🖼 ${b.v.cap || b.v.q}: ${hit.credit} (${hit.license})`); changed = true;
+    writeFileSync(join(dir, 'img', file), hit.buf);
+    Object.assign(b.v, { file, credit: hit.credit, license: hit.license, link: hit.link, src: hit.src });
+    log(`🖼 ${b.v.cap || b.v.q}: ${hit.credit} (${hit.license}, ${hit.src})`); changed = true;
   }
   return changed ? saveGuion(g) : g;
 }
@@ -442,9 +523,13 @@ function visual(v, id, S, E, refs) {
       js = `F("#${id} .ref",{opacity:0,y:60,rotation:-2},{opacity:1,y:0,rotation:0,duration:.55,ease:"back.out(1.5)"},${f2(S + 0.05)});F("#${id} .ref > *",{opacity:0,y:16},{opacity:1,y:0,duration:.35,stagger:.09,ease:"power3.out"},${f2(S + 0.3)});F("#${id} .rd",{color:"var(--ink)"},{color:"var(--acc)",duration:.3},${f2(S + Math.min(2, d * 0.5))});`;
       break;
     }
+    case 'svg': // los trazos se dibujan uno tras otro a lo largo de la frase y el resaltado (class a) llega al final
+      html = `<figure class="ill">${v.svg}${v.cap ? `<figcaption>${esc(v.cap)}</figcaption>` : ''}</figure>`;
+      js = `F("#${id} .ill [pathLength]:not(.a)",{strokeDashoffset:1},{strokeDashoffset:0,duration:.8,stagger:${f2(Math.max(0.12, (d * 0.55) / 14))},ease:"power2.inOut"},${f2(S + 0.1)});F("#${id} .ill text",{opacity:0,y:10},{opacity:1,y:0,duration:.35,stagger:.2},${f2(S + d * 0.35)});F("#${id} .ill .a",{strokeDashoffset:1},{strokeDashoffset:0,duration:.6,stagger:.15,ease:"power3.out"},${f2(S + d * 0.6)});F("#${id} .ill .f",{fillOpacity:0},{fillOpacity:.3,duration:.5},${f2(S + d * 0.6)});F("#${id} figcaption",{opacity:0},{opacity:1,duration:.4},${f2(S + 0.4)});`;
+      break;
     case 'img':
       if (!v.file) { html = `<div class="txt">${esc(v.cap || '…')}</div>`; js = `wf("#${id} .txt",${f2(S + 0.1)});`; break; }
-      html = `<figure class="fig"><div class="fw"><img src="assets/${esc(v.file)}" alt=""></div><figcaption><b>${esc(v.cap)}</b><span>Imagen: ${esc(v.credit)} · ${esc(v.license)} · Wikimedia Commons</span></figcaption></figure>`;
+      html = `<figure class="fig"><div class="fw"><img src="assets/${esc(v.file)}" alt=""></div><figcaption><b>${esc(v.cap)}</b><span>${v.src === 'Europe PMC' ? 'Figura' : 'Imagen'}: ${esc(v.credit)} · ${esc(v.license)} · ${esc(v.src || SOURCES[0])}</span></figcaption></figure>`;
       js = `F("#${id} .fw",{clipPath:"inset(0 0 100% 0)"},{clipPath:"inset(0 0 0% 0)",duration:.7,ease:"power4.out"},${f2(S + 0.05)});F("#${id} .fw img",{scale:1.12},{scale:1,duration:${f2(Math.max(1, d))},ease:"power1.out"},${f2(S + 0.05)});F("#${id} figcaption > *",{opacity:0,y:14},{opacity:1,y:0,duration:.35,stagger:.1,ease:"power3.out"},${f2(S + 0.45)});`;
       break;
     case 'sub':
@@ -532,6 +617,13 @@ const css = (L) => `
   .tpt { font-size:92px; font-weight:800; line-height:1.05; letter-spacing:-.02em; text-wrap:balance; }
   .fig { left:260px; right:260px; top:110px; margin:0; display:flex; flex-direction:column; align-items:center; gap:14px; }
   .fig .fw { max-width:100%; height:600px; overflow:hidden; border-radius:12px; border:3px solid var(--acc); }
+  .ill { margin:0; display:flex; flex-direction:column; align-items:center; gap:18px; }
+  .ill svg { width:1300px; max-width:100%; height:640px; overflow:visible; }
+  .ill [pathLength] { fill:none; stroke:var(--ink); stroke-width:5; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:1; stroke-dashoffset:0; }
+  .ill .a { stroke:var(--acc); stroke-width:8; }
+  .ill .f { fill:var(--acc); fill-opacity:.3; }
+  .ill text { fill:var(--ink); stroke:none; font:600 34px var(--disp); }
+  .ill figcaption { font:600 30px/1.2 var(--disp); color:var(--ink); }
   .fig img { height:100%; width:auto; max-width:1400px; object-fit:cover; display:block; }
   .fig figcaption { text-align:center; display:flex; flex-direction:column; gap:4px; }
   .fig b { font:700 40px/1.1 var(--disp); color:var(--ink); }
@@ -550,7 +642,18 @@ const css = (L) => `
 
 // Una página HyperFrames por capítulo. T[i] = {start, end} de la voz de cada beat; total = duración del capítulo.
 export function chapterPage(g, ch, T, total, range, accent) {
-  const L = LOOKS[g.look] || LOOKS.pizarra;
+  let L = LOOKS[g.look] || LOOKS.pizarra;
+  // Estilo de animación de los reels (mismo motor de looks.mjs): fondo vivo, paleta, letra, filtros de trazo y transiciones.
+  let aseed = [...ch.id].reduce((a, c) => a * 17 + c.charCodeAt(0), 3) >>> 0;
+  const lookJs = [];
+  const A = g.anim && g.anim !== 'limpio' ? buildLook(g.anim, { theme: { ground: L.bg, ink: L.ink, accent }, themeKey: 'noche', dur: total, cuts: T.map((t) => t.start), rand: () => ((aseed = (aseed * 1103515245 + 12345) >>> 0) / 4294967296), T: (s) => lookJs.push(s) }) : null;
+  let acss = '';
+  if (A) {
+    L = { ...L, bg: A.c.g, ink: A.c.k, dim: `color-mix(in srgb, ${A.c.k} 60%, ${A.c.g})`, grid: 'none' };
+    accent = A.c.a;
+    const stroke = /\.ico\{filter:(url\(#rf-[\w]+\))/.exec(A.look.css)?.[1];
+    acss = `${A.baseCss} :root{--disp:${A.font.map((f) => `"${f}"`).join(',')},"Bahnschrift",sans-serif} #lookbg .world{width:100%;height:100%} #far,#board{display:none} .frame{background:color-mix(in srgb, var(--bg) 55%, transparent)} .cap-line{font-family:"Bahnschrift",sans-serif}${stroke ? ` .ill svg,.fig .fw{filter:${stroke}}` : ''}`;
+  }
   const cells = [], js = [], caps = [], capJs = [], pts = [];
   ch.beats.forEach((b, i) => {
     const S = T[i].start, E = i < T.length - 1 ? T[i + 1].start : total;
@@ -582,6 +685,8 @@ export function chapterPage(g, ch, T, total, range, accent) {
     }
     cam.push(`C(${pos(1.045).slice(0, -1)},ease:"sine.inOut"},${f2(Math.max(0.5, E - S - 1))},${f2(S + 0.05)});`);
   });
+  // transición propia del estilo, a media carrera de la cámara entre un beat y el siguiente
+  const seams = A ? T.slice(1).map((t, k) => { const at = Math.max(0.4, t.start - 0.75), h = A.seam(k + 1, at); return h ? `<div id="seam-${k + 1}" data-hf-id="seam-${k + 1}" class="clip seam layer" data-start="${f2(at)}" data-duration="0.8" data-track-index="${6 + (k % 2)}" style="z-index:30">${h}</div>` : ''; }).join('\n  ') : '';
   // virus y células lejanas: sólo se mueven cuando viaja la cámara
   const rows = Math.ceil(T.length / COLS), fw = W + 0.35 * (COLS - 1) * (W + GAP), fh = H + 0.35 * (rows - 1) * (H + GAP);
   let seed = [...ch.id].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
@@ -596,16 +701,17 @@ export function chapterPage(g, ch, T, total, range, accent) {
   return `<!doctype html>
 <html lang="es"><head><meta charset="UTF-8" /><meta name="viewport" content="width=${W}, height=${H}" />
 <title>${esc(g.title)} · ${esc(ch.name)}</title><script src="assets/gsap.min.js"></script>
-<style>${css(L)} :root { --acc:${accent}; }</style></head>
+<style>${css(L)} :root { --acc:${accent}; }${acss}</style></head>
 <body>
 <div id="root" data-hf-id="root" data-composition-id="main" data-start="0" data-duration="${f2(total)}" data-width="${W}" data-height="${H}">
   <div id="stage" data-hf-id="stage" class="clip layer" data-start="0" data-duration="${f2(total)}" data-track-index="0">
-    <div id="far" data-hf-id="far">${far}</div>
+    ${A ? `${A.defs}<div id="lookbg" data-hf-id="lookbg" class="layer">${A.bg}</div>` : ''}<div id="far" data-hf-id="far">${far}</div>
     <div id="world" data-hf-id="world"><div id="board"></div><svg id="string" width="10" height="10">${strings}</svg>${cells.join('')}</div>
     <div id="head" data-hf-id="head"><span><b>${esc(g.channel || 'Ciencia Viral')}</b></span><span id="chap">${esc(ch.name)}</span></div>
     <div id="vig" class="layer"></div><div id="grain" class="layer"></div>
     <div id="wipe" data-hf-id="wipe" class="layer"><b>${esc(ch.name)}</b></div>
   </div>
+  ${seams}
   ${caps.join('\n  ')}
   <div id="barc" data-hf-id="barc" class="clip layer" data-start="0" data-duration="${f2(total)}" data-track-index="29"><div id="bar" data-hf-id="bar"></div></div>
   <audio id="voz" data-hf-id="voz" src="assets/voz.wav" data-start="0" data-duration="${f2(total)}" data-track-index="30" data-volume="1"></audio>
@@ -635,6 +741,7 @@ export function chapterPage(g, ch, T, total, range, accent) {
   ${cam.join('\n  ')}
   ${js.join('\n  ')}
   ${capJs.join('\n  ')}
+  ${lookJs.join('\n  ')}
   window.__timelines["main"] = tl;
   tl.seek(0);
 })();
@@ -757,9 +864,12 @@ export async function buildLong(id, { render = true, only = null, log = () => {}
     await ffmpeg(musicArgs(join(cdir, 'assets', 'music.wav'), total, [110, 98, 123.5, 104][ci % 4]), signal);
     await ffmpeg(whooshArgs(join(cdir, 'assets', 'whoosh.wav')), signal);
     const page = chapterPage(g, ch, T, total, { from: starts[ci] / grand, to: (starts[ci] + total) / grand }, accent);
+    // Un capítulo con la misma página que su último render no se vuelve a renderizar.
+    const done = !isEdited(cdir) && existsSync(out) && existsSync(join(cdir, '.generado')) && readFileSync(join(cdir, '.generado'), 'utf8') === sha(page);
     if (isEdited(cdir)) log(`✏ ${ch.name}: conservo tu edición de HyperFrames (borra la edición para regenerarla)`);
     else { writeFileSync(join(cdir, 'index.html'), page); writeFileSync(join(cdir, '.generado'), sha(page)); }
     if (!render) continue;
+    if (done) { log(`✔ ${ch.name}: sin cambios, uso el render anterior`); continue; }
     mkdirSync(join(cdir, 'renders'), { recursive: true });
     const t0 = Date.now();
     log(`🎬 Render ${ci + 1}/${built.length} · ${ch.name} (${fmtTime(total)})`);
