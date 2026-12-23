@@ -21,6 +21,7 @@ MUESTRA = 'Hola, ¿qué tal? Hoy te voy a contar algo increíble que descubrió 
 VOCES = {
     'locutor_mx': ('Locutor · México', 'Hombre mexicano de 32 años, acento del centro de México, voz clara y enérgica de presentador de YouTube de divulgación científica, ritmo ágil y entusiasta.'),
     'locutora_mx': ('Locutora · México', 'Mujer mexicana de 28 años, acento mexicano natural, voz cálida, brillante y expresiva, como una divulgadora de ciencia en redes sociales.'),
+    'locutor_cercano_mx': ('Locutor cercano · México', 'Hombre mexicano de 27 años, acento mexicano natural, voz cálida, brillante y expresiva, cercana y sonriente, como un divulgador de ciencia en redes sociales que platica con sus seguidores.'),
     'narrador_latam': ('Narrador documental · Latinoamérica', 'Hombre latinoamericano de 45 años, español neutro de América Latina, voz grave y pausada de narrador de documental, transmite asombro y seriedad.'),
     'narradora_latam': ('Narradora documental · Latinoamérica', 'Mujer latinoamericana de 40 años, español neutro de América Latina, voz serena y cercana, ritmo moderado, ideal para explicar historias largas.'),
 }
